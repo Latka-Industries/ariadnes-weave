@@ -83,7 +83,11 @@ pub(super) fn layout_columns(args: LayoutColumnsArgs<'_>) -> Result<(), WeaveErr
 
     // Narrow measure via faked page width so existing wrap paths use col_w.
     let mut col_metrics = *metrics;
-    col_metrics.page_w = col_w + 2.0 * metrics.margin;
+    col_metrics.page_w = if metrics.margins_uniform() {
+        col_w + 2.0 * metrics.margin
+    } else {
+        col_w + metrics.margin_left + metrics.margin_right
+    };
 
     let mut flow: Vec<LaidItem> = Vec::new();
 

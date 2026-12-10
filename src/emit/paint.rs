@@ -360,14 +360,20 @@ impl BuildPageContent<'_> {
     pub(super) fn run(self) -> Result<(Vec<u8>, Vec<PageLink>), WeaveError> {
         let mut content = Content::new();
         let mut links = Vec::new();
+        if let Some(bg) = self.knobs.page.chrome.background {
+            let [r, g, b] = bg.to_rgb01();
+            content.set_fill_rgb(r, g, b);
+            content.rect(0.0, 0.0, self.metrics.page_w, self.metrics.page_h);
+            content.fill_nonzero();
+        }
         let header_drop = self.knobs.page.header_reserve();
         let fn_reserve = self
             .knobs
             .page
             .footnote_reserve(self.notes.has_footnote_defs());
-        let mut y = self.metrics.page_h - self.metrics.margin - header_drop;
+        let mut y = self.metrics.page_h - self.metrics.margin_top - header_drop;
         let bottom_limit =
-            self.metrics.margin + self.knobs.page.content.bottom_clearance + fn_reserve;
+            self.metrics.margin_bottom + self.knobs.page.content.bottom_clearance + fn_reserve;
 
         paint_page_chrome_band(PaintChromeBand {
             content: &mut content,
@@ -380,7 +386,7 @@ impl BuildPageContent<'_> {
             subsets: self.subsets,
             band: &self.knobs.page.header,
             baseline_y: self.metrics.page_h
-                - self.metrics.margin * self.knobs.page.header.y_margin_factor(),
+                - self.metrics.margin_top * self.knobs.page.header.y_margin_factor(),
             number_style: self.knobs.page.numbers.style,
         })?;
 
@@ -426,7 +432,11 @@ impl BuildPageContent<'_> {
             fonts: self.fonts,
             subsets: self.subsets,
             band: &self.knobs.page.footer,
-            baseline_y: self.metrics.margin * self.knobs.page.footer.y_margin_factor(),
+            baseline_y: self
+                .knobs
+                .page
+                .footer
+                .baseline_from_bottom(self.metrics.margin_bottom),
             number_style: self.knobs.page.numbers.style,
         })?;
         Ok((content.finish().into_vec(), links))
@@ -487,7 +497,7 @@ fn paint_footnote_band(args: PaintFootnotes<'_>) {
     if band.is_empty() {
         return;
     }
-    let footer_top = metrics.margin + knobs.page.footer_reserve();
+    let footer_top = metrics.margin_bottom + knobs.page.footer_reserve();
     let max_band = knobs.page.footnote.max_band.max(0.0);
     if max_band <= 0.0 {
         *carry = band;
@@ -496,7 +506,7 @@ fn paint_footnote_band(args: PaintFootnotes<'_>) {
     let rule_y = footer_top + max_band;
     paint_layout_rule(
         content,
-        metrics.margin,
+        metrics.margin_left,
         rule_y + knobs.page.footnote.gap_before_rule,
         metrics.content_width() * 0.35,
         knobs.page.footnote.rule_thickness,
@@ -594,7 +604,7 @@ impl PageCursor<'_> {
             self.content,
             self.links,
             table,
-            self.metrics.margin,
+            self.metrics.margin_left,
             *self.y,
             self.fonts,
             &mut self.last_fill,
@@ -612,7 +622,7 @@ impl PageCursor<'_> {
             self.content,
             self.links,
             cols,
-            self.metrics.margin,
+            self.metrics.margin_left,
             *self.y,
             self.fonts,
             &mut self.last_fill,
@@ -631,7 +641,7 @@ impl PageCursor<'_> {
             self.content,
             self.links,
             band,
-            self.metrics.margin,
+            self.metrics.margin_left,
             *self.y,
             self.fonts,
             &mut self.last_fill,
@@ -648,7 +658,7 @@ impl PageCursor<'_> {
         paint_math(
             self.content,
             math,
-            self.metrics.margin,
+            self.metrics.margin_left,
             *self.y,
             self.metrics.content_width(),
             self.fonts,
@@ -670,7 +680,7 @@ impl PageCursor<'_> {
         }
         paint_layout_rule(
             self.content,
-            self.metrics.margin,
+            self.metrics.margin_left,
             *self.y,
             width,
             thickness,
@@ -700,7 +710,7 @@ fn paint_text_item(
     if line.is_gap() {
         return true;
     }
-    let origin_x = metrics.margin + line.indent;
+    let origin_x = metrics.margin_left + line.indent;
     let measure = line.measure.max(line.width());
     paint_gutter_spans(content, fonts, line, origin_x, *y, last_fill);
     paint_aligned_line(
@@ -783,7 +793,7 @@ fn paint_image_item(
         return false;
     }
     let name = image_resource_name(image.img_idx);
-    let x = metrics.margin + image.align.offset_x(metrics.content_width(), image.width);
+    let x = metrics.margin_left + image.align.offset_x(metrics.content_width(), image.width);
     content.save_state();
     content.transform([image.width, 0.0, 0.0, image.height, x, *y]);
     content.x_object(Name(&name));
@@ -864,7 +874,7 @@ fn paint_page_chrome_band<B: PageChromeBand + ?Sized>(
     }
     let text_w = shaped_width(&glyphs);
     let measure = metrics.content_width();
-    let x = metrics.margin + band.align_for_page(page_no).offset_x(measure, text_w);
+    let x = metrics.margin_left + band.align_for_page(page_no).offset_x(measure, text_w);
     let name = fonts.resource_name(face);
     content.begin_text();
     content.set_font(Name(&name), band.font_size());

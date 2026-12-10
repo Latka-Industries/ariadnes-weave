@@ -1,9 +1,10 @@
 //! Named layout optical defaults (per-category TOML under `defaults/`).
 //!
 //! Profiles own baseline page size / margins / body size ([`crate::profile`]).
-//! Pack `[page.setup]` ([`DocumentSetupKnobs`]) sparsely overrides margin /
-//! `body_pt` / `leading_factor` for Tesscriptor Page setup (THI-722). Other
-//! knobs are paddings, gaps, and scale factors inside emit.
+//! Pack `[page.setup]` ([`DocumentSetupKnobs`]) sparsely overrides margins,
+//! page size, footer, `body_pt`, `leading_factor`, and paragraph spacing
+//! (THI-722 / THI-763). Other knobs are paddings, gaps, and scale factors
+//! inside emit. [`crate::css`] lowers a CSS subset onto the same knobs.
 
 mod align;
 mod color;

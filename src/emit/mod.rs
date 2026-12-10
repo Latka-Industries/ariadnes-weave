@@ -69,12 +69,16 @@ pub fn emit_pdf_with(doc: &PrintDocument, opts: &EmitOptions) -> Result<Vec<u8>,
 
     let mut metrics = profile::resolve_metrics(&doc.profile)?;
     let mut layout = opts.layout.clone();
-    // Pack `[page.setup]` sparsely overrides profile margin / body / leading
-    // (THI-722). Apply before resume densify so optical knobs still win.
-    layout.page.setup.apply_to(&mut metrics);
+    // Pack `[page.setup]` overrides profile page size / margins / body / leading
+    // before resume densify so optical gaps still start from the dense preset.
+    // Spacing and footer are applied after densify so an explicit setup wins.
+    let setup = layout.page.setup.clone();
+    setup.apply_to(&mut metrics);
     if doc.profile.name == "resume" {
         layout.densify_resume();
     }
+    setup.apply_prose(&mut layout.prose);
+    setup.apply_footer(&mut layout.page);
 
     let mut work = doc.clone();
     if needs_toc_page_resolve(&work) {

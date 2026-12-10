@@ -8,6 +8,8 @@
 //! Literary unfolding (`manuscript@0`):
 //! [`docs/decisions/D-literary-unfolding.md`](../../docs/decisions/D-literary-unfolding.md).
 
+use serde::{Deserialize, Serialize};
+
 use crate::error::WeaveError;
 use crate::ir::PrintProfileId;
 
@@ -20,7 +22,20 @@ pub struct ProfileMetrics {
     /// Page height in PDF points.
     pub page_h: f32,
     /// Uniform margin in PDF points.
+    ///
+    /// When all four sides match, this equals each side. When they differ,
+    /// this stays the profile (or uniform `[page.setup].margin`) inset.
+    /// Layout uses [`Self::margin_left`] / [`Self::margin_right`] /
+    /// [`Self::margin_top`] / [`Self::margin_bottom`].
     pub margin: f32,
+    /// Left inset in PDF points. Equals [`Self::margin`] when sides are uniform.
+    pub margin_left: f32,
+    /// Right inset in PDF points. Equals [`Self::margin`] when sides are uniform.
+    pub margin_right: f32,
+    /// Top inset in PDF points. Equals [`Self::margin`] when sides are uniform.
+    pub margin_top: f32,
+    /// Bottom inset in PDF points. Equals [`Self::margin`] when sides are uniform.
+    pub margin_bottom: f32,
     /// Body text size.
     pub body_size: f32,
     /// Body line leading (size × factor baked in).
@@ -38,16 +53,38 @@ pub struct ProfileMetrics {
 }
 
 impl ProfileMetrics {
-    /// Content width inside margins.
+    /// Content width inside the left and right insets.
+    ///
+    /// When every side equals [`Self::margin`], this is `page_w - 2 × margin`
+    /// so uniform pages stay byte-identical with earlier emits.
     #[must_use]
     pub fn content_width(self) -> f32 {
-        self.page_w - 2.0 * self.margin
+        if self.margins_uniform() {
+            self.page_w - 2.0 * self.margin
+        } else {
+            self.page_w - self.margin_left - self.margin_right
+        }
     }
 
-    /// Usable vertical span inside margins.
+    /// Usable vertical span inside the top and bottom insets.
+    ///
+    /// Uniform pages use `page_h - 2 × margin` (see [`Self::content_width`]).
     #[must_use]
     pub fn content_height(self) -> f32 {
-        self.page_h - 2.0 * self.margin
+        if self.margins_uniform() {
+            self.page_h - 2.0 * self.margin
+        } else {
+            self.page_h - self.margin_top - self.margin_bottom
+        }
+    }
+
+    /// True when all four insets equal [`Self::margin`].
+    #[must_use]
+    pub fn margins_uniform(self) -> bool {
+        self.margin_left == self.margin
+            && self.margin_right == self.margin
+            && self.margin_top == self.margin
+            && self.margin_bottom == self.margin
     }
 
     /// Set body size and scale leading by the size ratio (keep factor).
@@ -63,17 +100,29 @@ impl ProfileMetrics {
 }
 
 /// Page geometry axis (PDF points). Orthogonal to [`DocMode`].
+///
+/// One registry for profile ids, `[page.setup].page_size`, and CSS `@page size`.
+/// Canonical TOML / CSS names are [`Self::as_str`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PageSize {
-    /// ISO A4 — `595 × 842`.
+    /// ISO A4 — `595 × 842`. Name: `a4`.
     A4,
-    /// US Letter — `612 × 792`.
+    /// US Letter — `612 × 792`. Name: `letter`.
     UsLetter,
-    /// 16:9 landscape at 72 pt/in — `960 × 540`.
+    /// 16:9 landscape at 72 pt/in — `960 × 540`. Name: `widescreen-16x9`.
     Widescreen16x9,
 }
 
 impl PageSize {
+    /// Canonical names, in registry order.
+    pub const NAMES: &'static [&'static str] = &["a4", "letter", "widescreen-16x9"];
+
+    /// Every registered size, in the same order as [`Self::NAMES`].
+    #[must_use]
+    pub const fn all() -> &'static [Self] {
+        &[Self::A4, Self::UsLetter, Self::Widescreen16x9]
+    }
+
     /// `(width, height)` in PDF points.
     #[must_use]
     pub const fn dimensions(self) -> (f32, f32) {
@@ -82,6 +131,59 @@ impl PageSize {
             Self::UsLetter => (612.0, 792.0),
             Self::Widescreen16x9 => (960.0, 540.0),
         }
+    }
+
+    /// Canonical registry name (`a4`, `letter`, `widescreen-16x9`).
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::A4 => "a4",
+            Self::UsLetter => "letter",
+            Self::Widescreen16x9 => "widescreen-16x9",
+        }
+    }
+
+    /// Parse a registry name.
+    ///
+    /// Accepts canonical names plus `us-letter` / `us_letter` / `iso-a4` /
+    /// `widescreen` / `16x9`. Matching is case-insensitive.
+    ///
+    /// # Errors
+    ///
+    /// Returns the unknown name and the canonical registry list.
+    pub fn parse(name: &str) -> Result<Self, String> {
+        let key = name.trim().to_ascii_lowercase().replace('_', "-");
+        match key.as_str() {
+            "a4" | "iso-a4" => Ok(Self::A4),
+            "letter" | "us-letter" | "usletter" => Ok(Self::UsLetter),
+            "widescreen-16x9" | "widescreen" | "16x9" => Ok(Self::Widescreen16x9),
+            _ => Err(format!(
+                "unknown page size {name:?} (registry: {})",
+                Self::NAMES.join(", ")
+            )),
+        }
+    }
+
+    /// Registry entry whose dimensions match `width` × `height` within `epsilon` points.
+    #[must_use]
+    pub fn matching_dimensions(width: f32, height: f32, epsilon: f32) -> Option<Self> {
+        Self::all().iter().copied().find(|size| {
+            let (w, h) = size.dimensions();
+            (w - width).abs() <= epsilon && (h - height).abs() <= epsilon
+        })
+    }
+}
+
+impl Serialize for PageSize {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(self.as_str())
+    }
+}
+
+impl<'de> Deserialize<'de> for PageSize {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let raw = String::deserialize(deserializer)?;
+        Self::parse(&raw).map_err(serde::de::Error::custom)
     }
 }
 
@@ -131,6 +233,10 @@ fn compose(mode: DocMode, page: PageSize, margin: f32) -> ProfileMetrics {
         page_w,
         page_h,
         margin,
+        margin_left: margin,
+        margin_right: margin,
+        margin_top: margin,
+        margin_bottom: margin,
         body_size,
         body_leading: body_size * lead_f,
         code_size,
@@ -201,6 +307,26 @@ mod tests {
         assert!(m.serif_body);
         assert!(m.force_h1_page_break);
         assert!(!m.is_deck);
+        assert_eq!(m.margin_left, m.margin);
+        assert_eq!(m.margin_right, m.margin);
+        assert_eq!(m.margin_top, m.margin);
+        assert_eq!(m.margin_bottom, m.margin);
+    }
+
+    #[test]
+    fn page_size_registry_names_round_trip() {
+        for size in PageSize::all() {
+            assert_eq!(PageSize::parse(size.as_str()).unwrap(), *size);
+            let (w, h) = size.dimensions();
+            assert_eq!(PageSize::matching_dimensions(w, h, 0.5), Some(*size));
+        }
+        assert_eq!(PageSize::parse("Letter").unwrap(), PageSize::UsLetter);
+        assert_eq!(PageSize::parse("US_Letter").unwrap(), PageSize::UsLetter);
+        assert_eq!(PageSize::parse("ISO-A4").unwrap(), PageSize::A4);
+        let err = PageSize::parse("tabloid").unwrap_err();
+        assert!(err.contains("tabloid"), "{err}");
+        assert!(err.contains("letter"), "{err}");
+        assert!(err.contains("a4"), "{err}");
     }
 
     #[test]

@@ -193,7 +193,7 @@ Not knob-driven; IR + emit behavior:
 
 Tessera owns `\toc` / `\lof` / `\lot` expansion into these blocks; weave only paints and links.
 
-## Page setup (`[page.setup]` in pack `weave.toml`) — **0.2.16** / THI-722
+## Page setup (`[page.setup]` in pack `weave.toml`) — **0.2.16** / THI-722, geometry + CSS **0.2.17** / THI-763 / THI-767
 
 Vault-editable document metrics for Tesscriptor **Page setup**. Live in pack
 `weave.toml` under `[page.setup]` (D23 — never sealed into `.tes`). Absent keys
@@ -201,9 +201,19 @@ keep the coupled profile (`print@0`, `print-letter@0`, …).
 
 | Key | Meaning |
 |-----|---------|
-| `margin` | Uniform page inset in PDF points (all sides). Must be `> 0` to apply |
+| `margin` | Uniform page inset in PDF points. Fills any side that is still unset. Must be `> 0` to apply |
+| `margin_left` / `margin_right` / `margin_top` / `margin_bottom` | Per-side inset in PDF points. An explicit side wins over `margin`. Must be `> 0` |
 | `body_pt` | Default body size in PDF points. Must be `> 0`. If `leading_factor` is omitted, leading scales by the size ratio vs the profile body |
 | `leading_factor` | Body leading = `body_size × factor` (uses post-`body_pt` size). Must be `> 0` |
+| `space_before` / `space_after` | Paragraph gap before / after, in points. `0` is kept |
+| `page_size` | Registry name: `a4`, `letter`, `widescreen-16x9` (aliases: `us-letter`, `iso-a4`, `widescreen`, `16x9`) |
+| `footer_inset` | Footer baseline in points from the bottom edge. Clamped into the bottom margin. Omitted → bundled `y_margin_factor`. Layout GUI default is 36 |
+| `page_number_format` | `hidden` (footer off), `number` (`{page}`), `number_of_total` (`{page} / {pages}`), `page_n` (`Page {page}`), `dash` (`- {page} -`) |
+| `page_number_align` | `left` / `center` / `right` (`start` / `end` accepted) |
+
+When all four sides equal `margin`, content width and height stay `page − 2 × margin` so uniform pages stay byte-identical. Otherwise width uses left + right and height uses top + bottom. When the four sides match, `ProfileMetrics.margin` is that inset.
+
+A CSS subset ([`crate::css`]) lowers `@page` and `body` / `p` / `h1`–`h6` / `blockquote` / `code` / `table` onto these knobs. Unsupported CSS is an error. Recognized properties with no paint path are warnings on [`CssStylesheet::warnings`](../src/css/mod.rs).
 
 Example:
 

@@ -1634,6 +1634,75 @@ fn page_setup_overrides_change_emit() {
 }
 
 #[test]
+fn page_geometry_knobs_change_emit() {
+    let doc = PrintDocument {
+        meta: PrintMeta {
+            title: "Geo".into(),
+            doc_kind: "note".into(),
+            language: None,
+            source_doc_id: None,
+        },
+        profile: PrintProfileId::print_v0(),
+        blocks: vec![
+            PrintBlock::paragraph(vec![TextRun::plain("First line of the page.")]),
+            PrintBlock::paragraph(vec![TextRun::plain("Second line, after the gap.")]),
+        ],
+    };
+    let baseline = emit_pdf(&doc).expect("baseline");
+    type SetKnob = fn(&mut crate::knobs::DocumentSetupKnobs);
+    let cases: &[(&str, SetKnob)] = &[
+        ("margin_left", |s| s.margin_left = Some(36.0)),
+        ("margin_right", |s| s.margin_right = Some(96.0)),
+        ("margin_top", |s| s.margin_top = Some(36.0)),
+        ("margin_bottom", |s| s.margin_bottom = Some(96.0)),
+        ("page_size", |s| {
+            s.page_size = Some(crate::PageSize::UsLetter)
+        }),
+        ("footer_inset", |s| s.footer_inset = Some(36.0)),
+        ("page_number_format", |s| {
+            s.page_number_format = Some(crate::PageNumberFormat::PageN);
+        }),
+        ("page_number_align", |s| {
+            s.page_number_align = Some(crate::PageNumberAlign::Left);
+        }),
+        ("space_before", |s| s.space_before = Some(18.0)),
+        ("space_after", |s| s.space_after = Some(0.0)),
+    ];
+    for (name, set) in cases {
+        let mut opts = EmitOptions::bundled_only();
+        set(&mut opts.layout.page.setup);
+        let pdf = emit_pdf_with(&doc, &opts).expect(name);
+        assert_ne!(baseline, pdf, "{name} should change PDF bytes");
+    }
+}
+
+#[test]
+fn css_page_margin_changes_emit() {
+    let doc = PrintDocument {
+        meta: PrintMeta {
+            title: "Css".into(),
+            doc_kind: "note".into(),
+            language: None,
+            source_doc_id: None,
+        },
+        profile: PrintProfileId::print_v0(),
+        blocks: vec![PrintBlock::paragraph(vec![TextRun::plain("Styled.")])],
+    };
+    let baseline = emit_pdf(&doc).expect("baseline");
+    let mut sheet = crate::parse_css("p { margin-top: 20pt; margin-bottom: 2pt; }").expect("css");
+    let mut opts = EmitOptions::bundled_only();
+    let mut metrics = crate::resolve_metrics(&doc.profile).expect("metrics");
+    sheet.apply(&mut metrics, &mut opts.layout);
+    // apply() wrote the paragraph gaps onto knobs; emit reads knobs, not the
+    // temporary metrics (page size / margins on metrics are re-resolved).
+    let pdf = emit_pdf_with(&doc, &opts).expect("css emit");
+    assert_ne!(
+        baseline, pdf,
+        "CSS paragraph margins should change PDF bytes"
+    );
+}
+
+#[test]
 fn link_auto_underline_is_opt_in() {
     let linked = PrintDocument {
         meta: PrintMeta {
