@@ -30,7 +30,19 @@ pub(super) fn layout_heading(
     if (profile_h1_break || break_before.forces_page_break()) && segment_has_content(segments) {
         segments.push((ForcedBreak::Always, Vec::new()));
     }
-    let font_size = profile::heading_size(level, ctx.metrics);
+    let font_size = ctx
+        .knobs
+        .prose
+        .heading
+        .size_pt
+        .for_level(level)
+        .unwrap_or_else(|| profile::heading_size(level, ctx.metrics));
+    let heading_align = ctx
+        .knobs
+        .prose
+        .heading
+        .text_align
+        .unwrap_or(TextAlign::Left);
     let glue = matches!(break_before, BreakHint::KeepWithNext) || level <= 2;
     let seg = segments.last_mut().expect("segment");
     let start = seg.1.len();
@@ -48,7 +60,7 @@ pub(super) fn layout_heading(
             max_width: None,
             paint: PaintCategory::Text,
             hard_break_overflow: true,
-            text_align: TextAlign::Left,
+            text_align: heading_align,
         },
     )?;
     // Tag the first content line so pagination can map dest → page, and so
@@ -434,7 +446,7 @@ pub(super) fn layout_code(
             font_size,
             leading,
             ctx.glyph_sets,
-            ctx.knobs.prose.text_fill_rgb01(),
+            ctx.knobs.prose.code_fill_rgb01(),
         )?;
         laid.indent = ctx.knobs.prose.body.gutter();
         seg.1.push(LaidItem::Text(laid));

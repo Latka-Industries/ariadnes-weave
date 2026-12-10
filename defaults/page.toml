@@ -4,11 +4,21 @@
 # Optional format_even / align_even on header/footer for twoside chrome.
 # Footnote band sits above footer chrome (THI-410).
 #
-# Sparse Page setup overrides (THI-722) — omit for profile defaults:
+# Sparse Page setup overrides (THI-722 / THI-763) — omit for profile defaults:
 # [setup]
-# margin = 72.0          # uniform inset, PDF points
-# body_pt = 11.0         # default body size
-# leading_factor = 1.4    # body_leading = body_pt × factor
+# margin = 72.0            # uniform inset, PDF points; fills sides that are unset
+# margin_left = 72.0       # wins over margin for that side
+# margin_right = 72.0
+# margin_top = 72.0
+# margin_bottom = 72.0
+# body_pt = 11.0           # default body size
+# leading_factor = 1.4     # body_leading = body_pt × factor
+# space_before = 0.0       # paragraph gap before (0 is kept)
+# space_after = 8.0        # paragraph gap after (0 is kept)
+# page_size = "letter"     # registry: a4, letter, widescreen-16x9
+# footer_inset = 36.0      # baseline pt from the bottom edge; clamped to margin_bottom
+# page_number_format = "number_of_total"  # hidden | number | number_of_total | page_n | dash
+# page_number_align = "center"            # left | center | right (aliases start | end)
 
 [footer]
 font_size = 9.0

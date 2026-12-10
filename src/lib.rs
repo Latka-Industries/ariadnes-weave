@@ -17,6 +17,7 @@
 
 #![deny(missing_docs)]
 
+mod css;
 mod emit;
 mod error;
 mod font;
@@ -29,6 +30,10 @@ mod os_fonts;
 mod profile;
 mod resolve_fonts;
 
+pub use css::{
+    CssBorder, CssElement, CssElementStyle, CssError, CssFontFamily, CssFontSize, CssLineHeight,
+    CssPage, CssSides, CssStylesheet, CssWarning, parse_css,
+};
 pub use emit::{emit_pdf, emit_pdf_with};
 pub use error::WeaveError;
 pub use font::{FaceId, FaceRef, FontBag};
@@ -38,9 +43,10 @@ pub use ir::{
     SlideRegionContent, TableRow, TextRun, VspaceAmount,
 };
 pub use knobs::{
-    CaptionBand, CaptionOverflow, ChromeAlign, DeckKnobs, DocumentSetupKnobs, FigureAlign,
-    FigureTextAlign, FigureTitleAlign, HexColor, LayoutKnobs, MathKnobs, MathOpKnobs,
-    MathParenStyle, PageChromeBand, PageKnobs, PageNumberStyle, ProseCaptionKnobs, ProseCiteKnobs,
+    CaptionBand, CaptionOverflow, ChromeAlign, DEFAULT_FOOTER_INSET_PT, DeckKnobs,
+    DocumentSetupKnobs, FigureAlign, FigureTextAlign, FigureTitleAlign, HeadingLevelSizes,
+    HexColor, LayoutKnobs, MathKnobs, MathOpKnobs, MathParenStyle, PageChromeBand, PageKnobs,
+    PageNumberAlign, PageNumberFormat, PageNumberStyle, ProseCaptionKnobs, ProseCiteKnobs,
     ProseFontCategory, ProseKnobs, ProseLinkKnobs, ProsePaintCategory, ProseTextKnobs, TableKnobs,
     TextAlign, expand_chrome_format,
 };

@@ -8,9 +8,10 @@
 Native deterministic print engine for [Tessera](https://github.com/Latka-Industries/tessera):
 **print IR → PDF**.
 
-HTML + CSS stays Tessera’s browser preview path. This crate owns pagination and
-PDF bytes so the same document + print profile yields the same layout (see
-Tessera `docs/print_ir.md` / D21).
+HTML preview stays Tessera’s browser path. Native PDF is this crate: the same
+document + print profile yields the same layout (see Tessera `docs/print_ir.md`
+/ D21). A curated CSS subset (`parse_css`) lowers `@page` and a handful of
+element rules into the same knobs — no Chromium.
 
 Consumers: Tessera `0.3` (`--features native-pdf`) depends on this crate from
 crates.io. Local suite work can still path-dep when cutting paired releases.
@@ -33,8 +34,10 @@ crates.io. Local suite work can still path-dep when cutting paired releases.
   figure/table `dest_id` stamps for LOF/LOT; optional `Heading.body_size`
   (PDF points) for per-section body type from that heading through the next
   same-or-higher-level heading (absent → profile body size; THI-435);
-  mid-doc `TextRun.size_milli_pt` (THI-713); pack `[page.setup]` sparse
-  `margin` / `body_pt` / `leading_factor` for Tesscriptor Page setup (THI-722)
+  mid-doc `TextRun.size_milli_pt` (THI-713); pack `[page.setup]` for margins
+  (uniform and per-side), `page_size`, footer inset / page-number format and
+  align, `body_pt` / `leading_factor` / paragraph spacing (THI-722 / THI-763);
+  CSS subset → those knobs (`src/css`, THI-767)
 - Faces: Liberation Sans (R/B/I/BI), Serif (R/B/I/BI) for `manuscript@0`, Mono
   for `code`; optional Font Awesome Free behind `--features icons`; optional
   sealed CJK / emoji subsets behind `--features cjk` / `emoji` (script fallback)
@@ -112,7 +115,7 @@ Ubuntu · macOS · Windows (+ `--features icons`, `cjk`, `emoji`), plus an MSRV
 `cargo check` on 1.95. Path filters skip docs-only pushes. SHA-256 fixtures live in
 `tests/determinism.rs`.
 
-**Release:** push a `v*` tag that matches `Cargo.toml` (e.g. `v0.2.16`).
+**Release:** push a `v*` tag that matches `Cargo.toml` (e.g. `v0.2.17`).
 `.github/workflows/release.yml` publishes a GitHub Release (not a draft) with
 generated notes and `cargo publish --locked` to crates.io. `workflow_dispatch`
 from a branch does not publish.

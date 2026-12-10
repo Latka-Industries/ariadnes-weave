@@ -113,9 +113,23 @@ impl ProseLinkKnobs {
 pub struct ProseParagraphKnobs {
     /// Gap after a body paragraph (points).
     pub gap_after: f32,
+    /// Gap before a body paragraph (points). Bundled `0` (only `gap_after`).
+    ///
+    /// Set from `[page.setup].space_before` or CSS `p { margin-top }`.
+    #[serde(default, skip_serializing_if = "is_zero_pt")]
+    pub gap_before: f32,
+    /// Extra start inset for body paragraphs (points), on top of band indent.
+    ///
+    /// Set from CSS `p { margin-left }`. Bundled `0`.
+    #[serde(default, skip_serializing_if = "is_zero_pt")]
+    pub pad_start: f32,
     /// Body paragraph in-band text alignment (bundled `left`).
     #[serde(default = "default_paragraph_text_align")]
     pub text_align: TextAlign,
+}
+
+fn is_zero_pt(value: &f32) -> bool {
+    *value == 0.0
 }
 
 fn default_paragraph_text_align() -> TextAlign {
@@ -132,6 +146,76 @@ pub struct ProseHeadingKnobs {
     /// Optional pin id into `EmitOptions.pinned_faces`; omit for Liberation.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub font: Option<String>,
+    /// Optional in-band alignment. `None` keeps headings flush start.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text_align: Option<TextAlign>,
+    /// Optional absolute sizes per heading level (PDF points). `None` uses the profile scale.
+    #[serde(default, skip_serializing_if = "HeadingLevelSizes::is_unset")]
+    pub size_pt: HeadingLevelSizes,
+}
+
+/// Per-level heading sizes in PDF points. Unset levels use [`crate::profile::heading_size`].
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct HeadingLevelSizes {
+    /// H1 size in points.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub h1: Option<f32>,
+    /// H2 size in points.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub h2: Option<f32>,
+    /// H3 size in points.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub h3: Option<f32>,
+    /// H4 size in points.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub h4: Option<f32>,
+    /// H5 size in points.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub h5: Option<f32>,
+    /// H6 size in points.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub h6: Option<f32>,
+}
+
+impl HeadingLevelSizes {
+    /// True when every level is unset.
+    #[must_use]
+    pub fn is_unset(&self) -> bool {
+        self.h1.is_none()
+            && self.h2.is_none()
+            && self.h3.is_none()
+            && self.h4.is_none()
+            && self.h5.is_none()
+            && self.h6.is_none()
+    }
+
+    /// Size for outline level `1..=6`, if that level was set.
+    #[must_use]
+    pub fn for_level(&self, level: u8) -> Option<f32> {
+        match level {
+            1 => self.h1,
+            2 => self.h2,
+            3 => self.h3,
+            4 => self.h4,
+            5 => self.h5,
+            6 => self.h6,
+            _ => None,
+        }
+    }
+
+    /// Set the size for outline level `1..=6`. Other levels are ignored.
+    pub fn set_level(&mut self, level: u8, pt: f32) {
+        let slot = match level {
+            1 => &mut self.h1,
+            2 => &mut self.h2,
+            3 => &mut self.h3,
+            4 => &mut self.h4,
+            5 => &mut self.h5,
+            6 => &mut self.h6,
+            _ => return,
+        };
+        *slot = Some(pt);
+    }
 }
 
 /// `[quote]` in `prose.toml`.
@@ -147,6 +231,9 @@ pub struct ProseQuoteKnobs {
     /// Optional pin id into `EmitOptions.pinned_faces`; omit for Liberation.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub font: Option<String>,
+    /// Optional in-band alignment. `None` keeps quotes flush start.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text_align: Option<TextAlign>,
 }
 
 /// `[code]` in `prose.toml`.
@@ -156,6 +243,9 @@ pub struct ProseCodeKnobs {
     pub leading_factor: f32,
     /// Gap after a code block (points).
     pub gap_after: f32,
+    /// Optional code fill. `None` inherits `[text].color`, then black.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<HexColor>,
 }
 
 /// `[list]` in `prose.toml`.
@@ -485,6 +575,12 @@ impl ProseKnobs {
     #[must_use]
     pub fn quote_fill_rgb01(&self) -> [f32; 3] {
         self.fill_or_text(self.quote.color)
+    }
+
+    /// Category fill for code blocks: `[code].color` else `[text].color` else black.
+    #[must_use]
+    pub fn code_fill_rgb01(&self) -> [f32; 3] {
+        self.fill_or_text(self.code.color)
     }
 
     /// Category fill for figure captions: `[caption].color` else `[text].color` else black.

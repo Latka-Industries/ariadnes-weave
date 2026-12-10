@@ -18,7 +18,9 @@ use crate::profile::ProfileMetrics;
 
 use super::math::layout_math;
 use super::notes::NoteBook;
-use super::types::{ForcedBreak, GlyphSets, LaidItem, LayoutDoc, LayoutSegment, PaintCategory};
+use super::types::{
+    ForcedBreak, GlyphSets, LaidItem, LaidLine, LayoutDoc, LayoutSegment, PaintCategory,
+};
 
 use columns::{LayoutColumnsArgs, layout_columns};
 use figure::PushFigureArgs;
@@ -237,9 +239,16 @@ fn resolved_prose_align(
         .unwrap_or(knobs.prose.paragraph.text_align)
 }
 
-/// Quotes stay flush-start unless a block or region sets align.
-fn resolved_quote_align(explicit: Option<TextAlign>, inherit: Option<TextAlign>) -> TextAlign {
-    explicit.or(inherit).unwrap_or(TextAlign::Left)
+/// Quotes stay flush-start unless a block, region, or `[quote].text_align` sets align.
+fn resolved_quote_align(
+    explicit: Option<TextAlign>,
+    inherit: Option<TextAlign>,
+    knobs: &LayoutKnobs,
+) -> TextAlign {
+    explicit
+        .or(inherit)
+        .or(knobs.prose.quote.text_align)
+        .unwrap_or(TextAlign::Left)
 }
 
 /// Active section body size, or document profile default when no heading opened a section.
@@ -416,7 +425,11 @@ fn layout_flow_block(
             text_align,
         } => {
             let seg = segments.last_mut().expect("segment");
-            let band = knobs.prose.indent.pts(*indent);
+            let gap_before = knobs.prose.paragraph.gap_before;
+            if gap_before > 0.0 {
+                seg.1.push(LaidItem::Text(LaidLine::gap(gap_before)));
+            }
+            let band = knobs.prose.indent.pts(*indent) + knobs.prose.paragraph.pad_start;
             let align = resolved_prose_align(*text_align, inherit_align, knobs);
             push_styled_runs(
                 &mut seg.1,
@@ -427,7 +440,7 @@ fn layout_flow_block(
         }
         PrintBlock::Quote { runs, text_align } => layout_quote(
             runs,
-            resolved_quote_align(*text_align, inherit_align),
+            resolved_quote_align(*text_align, inherit_align, knobs),
             &mut ctx,
             segments,
         ),

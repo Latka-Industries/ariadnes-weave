@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::profile::ProfileMetrics;
+use crate::profile::{PageSize, ProfileMetrics};
 
 /// Page chrome knobs (`defaults/page.toml`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -30,61 +30,247 @@ pub struct PageKnobs {
     pub setup: DocumentSetupKnobs,
 }
 
+/// Layout GUI default for [`DocumentSetupKnobs::footer_inset`] (points from the
+/// bottom edge). Absent TOML keeps the bundled footer `y_margin_factor`.
+pub const DEFAULT_FOOTER_INSET_PT: f32 = 36.0;
+
 /// Vault Page setup overrides on top of a coupled [`crate::PrintProfileId`].
 ///
-/// Written by Tesscriptor into pack `weave.toml` under `[page.setup]`. Profiles
-/// still own the baseline; these keys sparsely replace uniform margin, body
-/// size, and/or body leading factor (THI-722).
+/// Written by Tesscriptor into pack `weave.toml` under `[page.setup]` (and
+/// master `[weave.page.setup]`). Profiles still own the baseline. Absent keys
+/// keep that baseline (THI-722, THI-763).
+///
+/// Side margins win over uniform [`Self::margin`] for that side. Uniform
+/// `margin` fills any side that is still unset.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct DocumentSetupKnobs {
     /// Uniform page margin in PDF points (all four sides).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub margin: Option<f32>,
+    /// Left inset in PDF points. Wins over [`Self::margin`] when set and `> 0`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub margin_left: Option<f32>,
+    /// Right inset in PDF points. Wins over [`Self::margin`] when set and `> 0`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub margin_right: Option<f32>,
+    /// Top inset in PDF points. Wins over [`Self::margin`] when set and `> 0`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub margin_top: Option<f32>,
+    /// Bottom inset in PDF points. Wins over [`Self::margin`] when set and `> 0`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub margin_bottom: Option<f32>,
     /// Default body size in PDF points (`body_pt` in pack TOML).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub body_pt: Option<f32>,
     /// Body leading as a factor of body size (`leading = body_pt × factor`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub leading_factor: Option<f32>,
+    /// Space before a body paragraph, in PDF points. `0` is kept.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub space_before: Option<f32>,
+    /// Space after a body paragraph, in PDF points. `0` is kept.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub space_after: Option<f32>,
+    /// Page size from [`PageSize`]. Canonical names: `a4`, `letter`, `widescreen-16x9`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub page_size: Option<PageSize>,
+    /// Footer baseline distance from the bottom edge, in PDF points.
+    ///
+    /// Clamped into the bottom margin band at paint time so the footer stays
+    /// inside that band. The Layout GUI default is [`DEFAULT_FOOTER_INSET_PT`];
+    /// omitting the key keeps [`PageFooterKnobs::y_margin_factor`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub footer_inset: Option<f32>,
+    /// Page-number template written onto the footer. `hidden` turns the footer off.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub page_number_format: Option<PageNumberFormat>,
+    /// Horizontal alignment of the page number in the footer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub page_number_align: Option<PageNumberAlign>,
 }
 
 impl DocumentSetupKnobs {
     /// True when every field is unset (bundled / omit from dumps).
     #[must_use]
     pub fn is_default(&self) -> bool {
-        self.margin.is_none() && self.body_pt.is_none() && self.leading_factor.is_none()
+        self == &Self::default()
     }
 
-    /// Apply sparse overrides onto resolved profile metrics.
+    /// Apply sparse page / type overrides onto resolved profile metrics.
     ///
-    /// - `margin` replaces uniform inset when `Some` and `> 0`.
+    /// - `page_size` replaces page width and height from the registry.
+    /// - An explicit side (`margin_left`, …) replaces that side when `> 0`.
+    ///   Otherwise uniform `margin` (`> 0`) fills the side. Unset sides keep
+    ///   the profile inset.
+    /// - When all four sides match, [`ProfileMetrics::margin`] is that inset.
+    ///   When they differ, `margin` stays the uniform override if one was set,
+    ///   otherwise the profile inset. [`ProfileMetrics::content_width`] uses
+    ///   the sides.
     /// - `body_pt` replaces body size when `Some` and `> 0`; if `leading_factor`
     ///   is unset, leading scales by the size ratio (same idea as section
     ///   `Heading.body_size`).
     /// - `leading_factor` sets `body_leading = body_size × factor` when `Some`
     ///   and `> 0` (uses the post-`body_pt` size).
+    ///
+    /// Paragraph spacing and footer chrome are applied by [`Self::apply_prose`]
+    /// and [`Self::apply_footer`] so resume densify can run between them.
     pub fn apply_to(&self, metrics: &mut ProfileMetrics) {
-        if let Some(m) = self.margin.filter(|m| *m > 0.0) {
-            metrics.margin = m;
+        if let Some(size) = self.page_size {
+            let (w, h) = size.dimensions();
+            metrics.page_w = w;
+            metrics.page_h = h;
         }
-        if let Some(body) = self.body_pt.filter(|b| *b > 0.0) {
+        let uniform = positive_pt(self.margin);
+        let left = positive_pt(self.margin_left)
+            .or(uniform)
+            .unwrap_or(metrics.margin_left);
+        let right = positive_pt(self.margin_right)
+            .or(uniform)
+            .unwrap_or(metrics.margin_right);
+        let top = positive_pt(self.margin_top)
+            .or(uniform)
+            .unwrap_or(metrics.margin_top);
+        let bottom = positive_pt(self.margin_bottom)
+            .or(uniform)
+            .unwrap_or(metrics.margin_bottom);
+        metrics.margin_left = left;
+        metrics.margin_right = right;
+        metrics.margin_top = top;
+        metrics.margin_bottom = bottom;
+        if sides_match(left, right, top, bottom) {
+            metrics.margin = left;
+        } else if let Some(uniform) = uniform {
+            metrics.margin = uniform;
+        }
+        if let Some(body) = positive_pt(self.body_pt) {
             if self.leading_factor.is_none() {
                 metrics.scale_body_size(body);
             } else {
                 metrics.body_size = body;
             }
         }
-        if let Some(factor) = self.leading_factor.filter(|f| *f > 0.0) {
+        if let Some(factor) = positive_pt(self.leading_factor) {
             metrics.body_leading = metrics.body_size * factor;
+        }
+    }
+
+    /// Apply `[page.setup]` paragraph spacing onto prose knobs.
+    ///
+    /// `space_before` / `space_after` of `0` are kept. Negative values are ignored.
+    pub fn apply_prose(&self, prose: &mut super::ProseKnobs) {
+        if let Some(before) = non_negative_pt(self.space_before) {
+            prose.paragraph.gap_before = before;
+        }
+        if let Some(after) = non_negative_pt(self.space_after) {
+            prose.paragraph.gap_after = after;
+        }
+    }
+
+    /// Apply footer inset, page-number format, and alignment onto page chrome.
+    ///
+    /// `footer_inset` is stored absolute and clamped to the bottom margin when
+    /// the footer is painted. `hidden` disables the footer. Other formats
+    /// enable it and replace `[footer].format`.
+    pub fn apply_footer(&self, page: &mut PageKnobs) {
+        if let Some(inset) = non_negative_pt(self.footer_inset) {
+            page.footer.inset_pt = Some(inset);
+        }
+        if let Some(fmt) = self.page_number_format {
+            match fmt.footer_template() {
+                None => page.footer.enabled = false,
+                Some(template) => {
+                    page.footer.enabled = true;
+                    page.footer.format = template.to_owned();
+                }
+            }
+        }
+        if let Some(align) = self.page_number_align {
+            page.footer.align = align.into();
+        }
+    }
+}
+
+fn positive_pt(value: Option<f32>) -> Option<f32> {
+    value.filter(|n| n.is_finite() && *n > 0.0)
+}
+
+fn non_negative_pt(value: Option<f32>) -> Option<f32> {
+    value.filter(|n| n.is_finite() && *n >= 0.0)
+}
+
+fn sides_match(left: f32, right: f32, top: f32, bottom: f32) -> bool {
+    (left - right).abs() < 0.01 && (left - top).abs() < 0.01 && (left - bottom).abs() < 0.01
+}
+
+/// Page-number text written into the footer (`page_number_format`).
+///
+/// Templates use the existing chrome tokens (`{page}`, `{pages}`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[non_exhaustive]
+#[serde(rename_all = "snake_case")]
+pub enum PageNumberFormat {
+    /// Do not draw a page number (footer disabled).
+    #[serde(alias = "none")]
+    Hidden,
+    /// `{page}` → `1`.
+    Number,
+    /// `{page} / {pages}` → `1 / 3`.
+    NumberOfTotal,
+    /// `Page {page}` → `Page 1`.
+    #[serde(alias = "page-n")]
+    PageN,
+    /// `- {page} -` → `- 1 -`.
+    Dash,
+}
+
+impl PageNumberFormat {
+    /// Footer format template, or `None` when the footer should be hidden.
+    #[must_use]
+    pub const fn footer_template(self) -> Option<&'static str> {
+        match self {
+            Self::Hidden => None,
+            Self::Number => Some("{page}"),
+            Self::NumberOfTotal => Some("{page} / {pages}"),
+            Self::PageN => Some("Page {page}"),
+            Self::Dash => Some("- {page} -"),
+        }
+    }
+}
+
+/// Horizontal placement of the page number (`page_number_align`).
+///
+/// `start` / `end` are accepted as aliases of `left` / `right`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[non_exhaustive]
+#[serde(rename_all = "snake_case")]
+pub enum PageNumberAlign {
+    /// Flush left. Alias: `start`.
+    #[serde(alias = "start")]
+    Left,
+    /// Centered.
+    Center,
+    /// Flush right. Alias: `end`.
+    #[serde(alias = "end")]
+    Right,
+}
+
+impl From<PageNumberAlign> for ChromeAlign {
+    fn from(value: PageNumberAlign) -> Self {
+        match value {
+            PageNumberAlign::Left => Self::Left,
+            PageNumberAlign::Center => Self::Center,
+            PageNumberAlign::Right => Self::Right,
         }
     }
 }
 
 #[cfg(test)]
 mod document_setup_tests {
-    use super::DocumentSetupKnobs;
+    use super::{
+        ChromeAlign, DocumentSetupKnobs, PageFooterKnobs, PageNumberAlign, PageNumberFormat,
+    };
     use crate::ir::PrintProfileId;
-    use crate::profile::resolve_metrics;
+    use crate::profile::{PageSize, resolve_metrics};
 
     #[test]
     fn apply_margin_body_and_leading() {
@@ -97,6 +283,7 @@ mod document_setup_tests {
             margin: Some(54.0),
             body_pt: Some(12.0),
             leading_factor: Some(1.5),
+            ..DocumentSetupKnobs::default()
         }
         .apply_to(&mut m);
 
@@ -110,9 +297,8 @@ mod document_setup_tests {
     fn body_pt_alone_scales_leading() {
         let mut m = resolve_metrics(&PrintProfileId::print_v0()).expect("print@0");
         DocumentSetupKnobs {
-            margin: None,
             body_pt: Some(22.0),
-            leading_factor: None,
+            ..DocumentSetupKnobs::default()
         }
         .apply_to(&mut m);
         assert_eq!(m.body_size, 22.0);
@@ -127,6 +313,7 @@ mod document_setup_tests {
             margin: Some(0.0),
             body_pt: Some(-1.0),
             leading_factor: Some(0.0),
+            ..DocumentSetupKnobs::default()
         }
         .apply_to(&mut m);
         assert_eq!(m, before);
@@ -144,6 +331,137 @@ body_pt = 10.0
         assert_eq!(setup.margin, Some(48.0));
         assert_eq!(setup.body_pt, Some(10.0));
         assert!(setup.leading_factor.is_none());
+        assert!(setup.margin_top.is_none());
+        assert!(setup.page_size.is_none());
+        assert!(setup.footer_inset.is_none());
+    }
+
+    #[test]
+    fn side_margins_override_uniform_and_page_size() {
+        let mut m = resolve_metrics(&PrintProfileId::print_v0()).expect("print@0");
+        DocumentSetupKnobs {
+            margin: Some(50.0),
+            margin_left: Some(30.0),
+            margin_top: Some(40.0),
+            page_size: Some(PageSize::UsLetter),
+            ..DocumentSetupKnobs::default()
+        }
+        .apply_to(&mut m);
+        assert_eq!((m.page_w, m.page_h), PageSize::UsLetter.dimensions());
+        assert_eq!(m.margin_left, 30.0);
+        assert_eq!(m.margin_right, 50.0);
+        assert_eq!(m.margin_top, 40.0);
+        assert_eq!(m.margin_bottom, 50.0);
+        assert_eq!(m.margin, 50.0);
+        assert!((m.content_width() - (612.0 - 30.0 - 50.0)).abs() < f32::EPSILON);
+        assert!((m.content_height() - (792.0 - 40.0 - 50.0)).abs() < f32::EPSILON);
+    }
+
+    #[test]
+    fn explicit_side_without_uniform_keeps_other_profile_insets() {
+        let mut m = resolve_metrics(&PrintProfileId::print_v0()).expect("print@0");
+        DocumentSetupKnobs {
+            margin_right: Some(36.0),
+            margin_bottom: Some(48.0),
+            ..DocumentSetupKnobs::default()
+        }
+        .apply_to(&mut m);
+        assert_eq!(m.margin_left, 72.0);
+        assert_eq!(m.margin_right, 36.0);
+        assert_eq!(m.margin_top, 72.0);
+        assert_eq!(m.margin_bottom, 48.0);
+        assert_eq!(m.margin, 72.0);
+    }
+
+    #[test]
+    fn geometry_toml_keys_round_trip() {
+        let setup: DocumentSetupKnobs = toml::from_str(
+            r#"
+margin = 72.0
+margin_left = 54.0
+margin_right = 54.0
+margin_top = 60.0
+margin_bottom = 64.0
+body_pt = 11.0
+leading_factor = 1.4
+space_before = 0.0
+space_after = 8.0
+page_size = "letter"
+footer_inset = 36.0
+page_number_format = "page_n"
+page_number_align = "start"
+"#,
+        )
+        .expect("toml");
+        assert_eq!(setup.margin_left, Some(54.0));
+        assert_eq!(setup.margin_top, Some(60.0));
+        assert_eq!(setup.margin_bottom, Some(64.0));
+        assert_eq!(setup.space_before, Some(0.0));
+        assert_eq!(setup.space_after, Some(8.0));
+        assert_eq!(setup.page_size, Some(PageSize::UsLetter));
+        assert_eq!(setup.footer_inset, Some(36.0));
+        assert_eq!(setup.page_number_format, Some(PageNumberFormat::PageN));
+        assert_eq!(setup.page_number_align, Some(PageNumberAlign::Left));
+    }
+
+    #[test]
+    fn unknown_page_size_is_an_error() {
+        let err = toml::from_str::<DocumentSetupKnobs>("page_size = \"tabloid\"").unwrap_err();
+        let msg = err.to_string();
+        assert!(msg.contains("tabloid"), "{msg}");
+        assert!(msg.contains("letter"), "{msg}");
+    }
+
+    #[test]
+    fn spacing_and_footer_apply_onto_knobs() {
+        use crate::knobs::LayoutKnobs;
+
+        let mut knobs = LayoutKnobs::bundled();
+        let setup = DocumentSetupKnobs {
+            space_before: Some(0.0),
+            space_after: Some(4.0),
+            footer_inset: Some(36.0),
+            page_number_format: Some(PageNumberFormat::Dash),
+            page_number_align: Some(PageNumberAlign::Right),
+            ..DocumentSetupKnobs::default()
+        };
+        setup.apply_prose(&mut knobs.prose);
+        setup.apply_footer(&mut knobs.page);
+        assert_eq!(knobs.prose.paragraph.gap_before, 0.0);
+        assert_eq!(knobs.prose.paragraph.gap_after, 4.0);
+        assert_eq!(knobs.page.footer.inset_pt, Some(36.0));
+        assert!(knobs.page.footer.enabled);
+        assert_eq!(knobs.page.footer.format, "- {page} -");
+        assert_eq!(knobs.page.footer.align, ChromeAlign::Right);
+
+        let mut hidden = LayoutKnobs::bundled();
+        DocumentSetupKnobs {
+            page_number_format: Some(PageNumberFormat::Hidden),
+            ..DocumentSetupKnobs::default()
+        }
+        .apply_footer(&mut hidden.page);
+        assert!(!hidden.page.footer.enabled);
+    }
+
+    #[test]
+    fn footer_inset_clamps_into_the_bottom_margin() {
+        let footer = PageFooterKnobs {
+            font_size: 9.0,
+            y_margin_factor: 0.45,
+            enabled: true,
+            align: ChromeAlign::Center,
+            format: "{page}".into(),
+            format_even: None,
+            align_even: None,
+            inset_pt: Some(36.0),
+        };
+        assert!((footer.baseline_from_bottom(72.0) - 36.0).abs() < f32::EPSILON);
+        assert!((footer.baseline_from_bottom(18.0) - 18.0).abs() < f32::EPSILON);
+        let legacy = PageFooterKnobs {
+            inset_pt: None,
+            ..footer
+        };
+        assert!((legacy.baseline_from_bottom(72.0) - 72.0 * 0.45).abs() < f32::EPSILON);
     }
 }
 
@@ -280,6 +598,27 @@ pub struct PageFooterKnobs {
     /// Even-page align override (THI-413). `None` → [`Self::align`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub align_even: Option<ChromeAlign>,
+    /// Absolute baseline distance from the bottom edge, in PDF points.
+    ///
+    /// When set, paint uses this instead of [`Self::y_margin_factor`], clamped
+    /// so the baseline stays inside the bottom margin band.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub inset_pt: Option<f32>,
+}
+
+impl PageFooterKnobs {
+    /// Footer baseline measured up from the bottom edge.
+    ///
+    /// [`Self::inset_pt`] is clamped to `0..=margin_bottom`. Without an inset,
+    /// the baseline is `margin_bottom × y_margin_factor`.
+    #[must_use]
+    pub fn baseline_from_bottom(&self, margin_bottom: f32) -> f32 {
+        let band = margin_bottom.max(0.0);
+        match self.inset_pt {
+            Some(inset) => inset.clamp(0.0, band),
+            None => band * self.y_margin_factor,
+        }
+    }
 }
 
 macro_rules! impl_page_chrome_band {
@@ -609,6 +948,9 @@ pub struct PageChromeKnobs {
     pub stroke_gray: f32,
     /// Default fill gray for math chrome.
     pub fill_gray: f32,
+    /// Optional page fill painted behind body text (`body` / CSS background).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub background: Option<super::HexColor>,
 }
 
 /// `[footnote]` in `page.toml` (THI-410).
