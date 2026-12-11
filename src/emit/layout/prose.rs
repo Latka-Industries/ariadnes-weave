@@ -58,7 +58,7 @@ pub(super) fn layout_heading(
             mode: FaceMode::Heading,
             indent: ctx.knobs.prose.body.gutter(),
             max_width: None,
-            paint: PaintCategory::Text,
+            paint: PaintCategory::Heading,
             hard_break_overflow: true,
             text_align: heading_align,
         },
