@@ -375,6 +375,8 @@ impl BuildPageContent<'_> {
         let bottom_limit =
             self.metrics.margin_bottom + self.knobs.page.content.bottom_clearance + fn_reserve;
 
+        let mut last_fill = None;
+        let chrome_fill = self.knobs.prose.text_fill_rgb01();
         paint_page_chrome_band(PaintChromeBand {
             content: &mut content,
             metrics: self.metrics,
@@ -388,9 +390,10 @@ impl BuildPageContent<'_> {
             baseline_y: self.metrics.page_h
                 - self.metrics.margin_top * self.knobs.page.header.y_margin_factor(),
             number_style: self.knobs.page.numbers.style,
+            fill: chrome_fill,
+            last_fill: &mut last_fill,
         })?;
 
-        let mut last_fill;
         {
             let mut cursor = PageCursor {
                 content: &mut content,
@@ -400,7 +403,7 @@ impl BuildPageContent<'_> {
                 metrics: self.metrics,
                 fonts: self.fonts,
                 knobs: self.knobs,
-                last_fill: None,
+                last_fill,
             };
             for item in self.items {
                 if !cursor.paint_item(item) {
@@ -438,6 +441,8 @@ impl BuildPageContent<'_> {
                 .footer
                 .baseline_from_bottom(self.metrics.margin_bottom),
             number_style: self.knobs.page.numbers.style,
+            fill: chrome_fill,
+            last_fill: &mut last_fill,
         })?;
         Ok((content.finish().into_vec(), links))
     }
@@ -627,6 +632,7 @@ impl PageCursor<'_> {
             self.fonts,
             &mut self.last_fill,
             &self.knobs.page.chrome,
+            self.knobs.prose.text_fill_rgb01(),
         );
         *self.y -= cols.height();
         true
@@ -655,6 +661,11 @@ impl PageCursor<'_> {
         if *self.y - math.height < self.bottom_limit {
             return false;
         }
+        apply_fill_rgb(
+            self.content,
+            &mut self.last_fill,
+            self.knobs.prose.text_fill_rgb01(),
+        );
         paint_math(
             self.content,
             math,
@@ -833,6 +844,8 @@ struct PaintChromeBand<'a, B: PageChromeBand + ?Sized> {
     band: &'a B,
     baseline_y: f32,
     number_style: crate::knobs::PageNumberStyle,
+    fill: [f32; 3],
+    last_fill: &'a mut Option<[f32; 3]>,
 }
 
 fn paint_page_chrome_band<B: PageChromeBand + ?Sized>(
@@ -850,6 +863,8 @@ fn paint_page_chrome_band<B: PageChromeBand + ?Sized>(
         band,
         baseline_y,
         number_style,
+        fill,
+        last_fill,
     } = args;
     if !band.enabled() {
         return Ok(());
@@ -876,6 +891,7 @@ fn paint_page_chrome_band<B: PageChromeBand + ?Sized>(
     let measure = metrics.content_width();
     let x = metrics.margin_left + band.align_for_page(page_no).offset_x(measure, text_w);
     let name = fonts.resource_name(face);
+    apply_fill_rgb(content, last_fill, fill);
     content.begin_text();
     content.set_font(Name(&name), band.font_size());
     content.set_text_matrix([1.0, 0.0, 0.0, 1.0, x, baseline_y]);
@@ -895,6 +911,7 @@ pub(super) fn paint_columns(
     fonts: &FontBag,
     last_fill: &mut Option<[f32; 3]>,
     chrome: &PageChromeKnobs,
+    text_fill: [f32; 3],
 ) {
     let mut x = origin_x + cols.indent;
     for (i, items) in cols.columns.iter().enumerate() {
@@ -942,6 +959,7 @@ pub(super) fn paint_columns(
                     text_y -= table.height();
                 }
                 LaidItem::Math(math) => {
+                    apply_fill_rgb(content, last_fill, text_fill);
                     paint_math(content, math, x, text_y, col_w, fonts, chrome);
                     text_y -= math.height + math.gap_after;
                 }
