@@ -130,6 +130,17 @@ mod tests {
     }
 
     #[test]
+    fn heading_color_lowers_to_heading_knob() {
+        let (_, knobs, sheet) = apply("body { color: #112233; } h1 { color: #aa3344; }");
+        assert_eq!(knobs.prose.text.color.unwrap().to_hex_string(), "#112233");
+        assert_eq!(
+            knobs.prose.heading.color.unwrap().to_hex_string(),
+            "#AA3344"
+        );
+        assert!(sheet.warnings.is_empty(), "{:?}", sheet.warnings);
+    }
+
+    #[test]
     fn body_font_and_background_apply() {
         let (metrics, knobs, _) = apply(
             "body { font-family: serif; font-size: 13pt; line-height: 1.5; background: #fff; text-align: center; }",

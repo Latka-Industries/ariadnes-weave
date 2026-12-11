@@ -188,6 +188,7 @@ fn apply_headings(
     let mut gap: Option<(u8, f32)> = None;
     let mut leading: Option<(u8, f32)> = None;
     let mut align: Option<(u8, TextAlign)> = None;
+    let mut color_set: Option<(u8, crate::knobs::HexColor)> = None;
     for level in 1..=6 {
         let Some(element) = CssElement::from_level(level) else {
             continue;
@@ -244,14 +245,19 @@ fn apply_headings(
             knobs.prose.heading.text_align = Some(text_align);
         }
         if let Some(color) = style.color {
-            warnings.push(CssWarning {
-                line: 1,
-                column: 1,
-                message: format!(
-                    "h{level} color is applied to the shared body text fill (headings have no separate color)"
-                ),
-            });
-            knobs.prose.text.color = Some(color);
+            if let Some((prev_level, prev)) = color_set
+                && prev != color
+            {
+                warnings.push(CssWarning {
+                    line: 1,
+                    column: 1,
+                    message: format!(
+                        "h{level} color overrides h{prev_level} (headings share one color)"
+                    ),
+                });
+            }
+            color_set = Some((level, color));
+            knobs.prose.heading.color = Some(color);
         }
         apply_family(
             style.font_family.as_ref(),

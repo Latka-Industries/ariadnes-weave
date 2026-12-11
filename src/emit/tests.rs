@@ -1080,6 +1080,53 @@ fn aesthetic_colors_and_cite_underline_affect_emit() {
 }
 
 #[test]
+fn heading_color_knob_overrides_text_color() {
+    let doc = PrintDocument {
+        meta: PrintMeta {
+            title: "Heading color".into(),
+            doc_kind: "note".into(),
+            language: None,
+            source_doc_id: None,
+        },
+        profile: PrintProfileId::print_v0(),
+        blocks: vec![
+            PrintBlock::Heading {
+                level: 1,
+                runs: vec![TextRun::plain("Accent Heading")],
+                break_before: BreakHint::None,
+                dest_id: None,
+                body_size: None,
+            },
+            PrintBlock::Paragraph {
+                runs: vec![TextRun::plain("Body text.")],
+                indent: 0,
+                text_align: None,
+            },
+        ],
+    };
+
+    let mut text_only = LayoutKnobs::bundled();
+    text_only.prose.text.color = Some(HexColor::parse("#336699").unwrap());
+    let text_only_pdf = emit_pdf_with(
+        &doc,
+        &EmitOptions::bundled_only().with_layout(text_only.clone()),
+    )
+    .expect("text_only");
+
+    let mut with_heading = text_only;
+    with_heading.prose.heading.color = Some(HexColor::parse("#990000").unwrap());
+    let heading_pdf = emit_pdf_with(&doc, &EmitOptions::bundled_only().with_layout(with_heading))
+        .expect("with_heading");
+
+    assert_ne!(text_only_pdf, heading_pdf);
+    let s = String::from_utf8_lossy(&heading_pdf);
+    assert!(
+        s.contains("0.6 0 0 rg") || s.contains("0.6 0.0 0.0 rg"),
+        "expected heading color RGB in content stream"
+    );
+}
+
+#[test]
 fn caption_knobs_affect_figure_caption_paint() {
     let doc = PrintDocument {
         meta: PrintMeta {

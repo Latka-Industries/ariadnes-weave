@@ -356,7 +356,7 @@ fn run_layout_heading_size(size: f32, gap: f32) -> RunLayout {
         mode: FaceMode::Heading,
         indent: 0.0,
         max_width: None,
-        paint: PaintCategory::Text,
+        paint: PaintCategory::Heading,
         hard_break_overflow: true,
         text_align: TextAlign::Left,
     }

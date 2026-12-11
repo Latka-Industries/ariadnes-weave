@@ -205,22 +205,22 @@ fn page_dict_count(pdf: &[u8]) -> usize {
 
 /// Pin: bump intentionally when emit layout/fonts/version (PDF Producer) change.
 const HELLO_PRINT_V0_SHA256: &str =
-    "dbdbe134dd48868af8b07ada85a26f43b0bb04bccda1d495f49657f8cef9c524";
+    "2494f7e057773e36c6d140da6e3d5b9ffe4c4e01f383cd8d829719a25c024401";
 
 /// Pin: bump intentionally when manuscript literary layout/fonts/version change.
 const MANUSCRIPT_TWO_CHAPTER_SHA256: &str =
-    "df62e1964ac89c8ecba2dfc8cb5767d1dd2862b234fbd6afa036975b976df36a";
+    "8a0ef8f28536c0d1494790720c5769e8111adfc91a58b095c414444456a0409a";
 
 /// Pin: bump intentionally when math box layout/version change.
 const QUADRATIC_FORMULA_SHA256: &str =
-    "58a528989ce8ee41022db7cc3a42a059ae3d96efb0989ba72408afefb2c88c79";
+    "d362f75b77114d511c026131bcfdaa4718d0ebacd069f9ff3518c7d190276f23";
 
 /// Pin: bump intentionally when display ∑/∏ under/over limit layout changes.
-const SUM_LIMITS_SHA256: &str = "3dc927b7e9eed48e46bbb413f4591027aa791a74849d3bbb17f8c43e57134034";
+const SUM_LIMITS_SHA256: &str = "81d861769c4c6981b611a2655e7f59aaf2684520be114e3d38000bd7730810d9";
 
 /// Pin: bump intentionally when layout place/vspace/rule paint changes.
 const LAYOUT_PLACE_FLUSH_SHA256: &str =
-    "3112b72da72bfa28c859446b145b12315016f2582441f07834dc39223f8c4de2";
+    "c440f5fdf4275df123b4451d5b90eb9f43323151d255b89f824178e62d50bc56";
 
 #[test]
 fn emit_is_byte_identical_across_runs() {

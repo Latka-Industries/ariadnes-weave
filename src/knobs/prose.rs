@@ -143,6 +143,9 @@ pub struct ProseHeadingKnobs {
     pub leading_factor: f32,
     /// Gap after a heading block (points).
     pub gap_after: f32,
+    /// Optional heading fill; inherits `[text].color` then engine black.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<HexColor>,
     /// Optional pin id into `EmitOptions.pinned_faces`; omit for Liberation.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub font: Option<String>,
@@ -530,11 +533,13 @@ impl ProseCalloutKnobs {
     }
 }
 
-/// Mutually exclusive prose fill categories (`[text]` / `[quote]` / `[caption]`).
+/// Mutually exclusive prose fill categories (`[text]` / `[heading]` / `[quote]` / `[caption]`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProsePaintCategory {
-    /// Body / heading / list — `[text].color`.
+    /// Body / list — `[text].color`.
     Text,
+    /// Heading block — `[heading].color` else `[text].color`.
+    Heading,
     /// Quote block — `[quote].color` else `[text].color`.
     Quote,
     /// Figure caption — `[caption].color` else `[text].color`.
@@ -558,6 +563,7 @@ impl From<ProsePaintCategory> for ProseFontCategory {
     fn from(paint: ProsePaintCategory) -> Self {
         match paint {
             ProsePaintCategory::Text => Self::Text,
+            ProsePaintCategory::Heading => Self::Heading,
             ProsePaintCategory::Quote => Self::Quote,
             ProsePaintCategory::Caption => Self::Caption,
         }
@@ -565,10 +571,16 @@ impl From<ProsePaintCategory> for ProseFontCategory {
 }
 
 impl ProseKnobs {
-    /// Category fill for body/heading/list: `[text].color` else engine black.
+    /// Category fill for body/list: `[text].color` else engine black.
     #[must_use]
     pub fn text_fill_rgb01(&self) -> [f32; 3] {
         color_or_black(self.text.color)
+    }
+
+    /// Category fill for headings: `[heading].color` else `[text].color` else black.
+    #[must_use]
+    pub fn heading_fill_rgb01(&self) -> [f32; 3] {
+        self.fill_or_text(self.heading.color)
     }
 
     /// Category fill for quotes: `[quote].color` else `[text].color` else black.
@@ -594,6 +606,7 @@ impl ProseKnobs {
     pub fn category_fill_rgb01(&self, category: ProsePaintCategory) -> [f32; 3] {
         match category {
             ProsePaintCategory::Text => self.text_fill_rgb01(),
+            ProsePaintCategory::Heading => self.heading_fill_rgb01(),
             ProsePaintCategory::Quote => self.quote_fill_rgb01(),
             ProsePaintCategory::Caption => self.caption_fill_rgb01(),
         }
