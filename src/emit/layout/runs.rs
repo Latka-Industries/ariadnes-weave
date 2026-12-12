@@ -2,7 +2,7 @@
 
 use crate::error::WeaveError;
 use crate::font::{FaceId, FaceRef, FontBag, shape_text_with_fallback, shaped_runs_width};
-use crate::ir::{InlineStyle, TextRun};
+use crate::ir::{InlineStyle, LabelAlign, TextRun};
 use crate::knobs::{
     CaptionBand, CaptionOverflow, FigureAlign, LayoutKnobs, ProseFontCategory, TextAlign,
 };
@@ -85,11 +85,15 @@ pub(super) fn caption_layout(
     metrics: &ProfileMetrics,
     knobs: &LayoutKnobs,
     band_width: f32,
+    align_override: Option<LabelAlign>,
 ) -> RunLayout {
     let font_size = metrics.body_size * knobs.prose.caption.size_factor;
     let content_w = metrics.content_width();
     let figure_align = knobs.prose.figure.align;
-    let text_align = knobs.prose.caption.text_align.resolve(figure_align);
+    let text_align = align_override.map_or_else(
+        || knobs.prose.caption.text_align.resolve(figure_align),
+        LabelAlign::to_text_align,
+    );
     let (indent, max_width) = match knobs.prose.caption.band {
         CaptionBand::MatchFigure => {
             let (indent, measure) = figure_band_box(
@@ -121,10 +125,14 @@ pub(super) fn figure_title_layout(
     metrics: &ProfileMetrics,
     knobs: &LayoutKnobs,
     band_width: f32,
+    align_override: Option<LabelAlign>,
 ) -> RunLayout {
     let figure_align = knobs.prose.figure.align;
     let band_align = knobs.prose.figure.title_align.resolve(figure_align);
-    let text_align = knobs.prose.figure.title_text_align.resolve(figure_align);
+    let text_align = align_override.map_or_else(
+        || knobs.prose.figure.title_text_align.resolve(figure_align),
+        LabelAlign::to_text_align,
+    );
     let (indent, measure) = figure_band_box(
         band_align,
         metrics.content_width(),

@@ -8,6 +8,7 @@ use crate::font::{
     shape_text_with_fallback, shaped_runs_width, shaped_width,
 };
 use crate::image_prep::PreparedImage;
+use crate::ir::FigureCrop;
 use crate::knobs::{FigureAlign, TextAlign};
 
 /// Original TrueType GID → Unicode text for `ToUnicode`.
@@ -411,6 +412,8 @@ pub(super) enum LaidItem {
         gap_after: f32,
         /// Horizontal alignment within the content box.
         align: FigureAlign,
+        /// Source crop. `None` draws the whole image into `width` × `height`.
+        crop: Option<FigureCrop>,
     },
     Table(LaidTable),
     Columns(LaidColumns),

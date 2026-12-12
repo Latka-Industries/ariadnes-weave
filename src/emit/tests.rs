@@ -5,9 +5,9 @@ use super::{emit_pdf, emit_pdf_with};
 use crate::error::WeaveError;
 use crate::font::{FaceId, FaceRef, FontBag, shape_text, shaped_width};
 use crate::ir::{
-    BreakHint, EmAmount, FigurePlacement, InlineStyle, LayoutOp, MeasureFrac, NoteKind, PlaceSkip,
-    PrintBlock, PrintDocument, PrintImage, PrintMeta, PrintProfileId, RuleWidth,
-    SlideRegionContent, TableRow, TextRun, VspaceAmount,
+    BreakHint, EmAmount, FigureCrop, FigurePlacement, InlineStyle, LabelAlign, LayoutOp,
+    MeasureFrac, NoteKind, PlaceSkip, PrintBlock, PrintDocument, PrintImage, PrintMeta,
+    PrintProfileId, RuleWidth, SlideRegionContent, TableRow, TextRun, VspaceAmount,
 };
 use crate::knobs::{
     CaptionBand, CaptionOverflow, ChromeAlign, FigureAlign, FigureTextAlign, FigureTitleAlign,
@@ -1228,6 +1228,10 @@ fn figure_gap_after_title_affects_emit() {
             caption: vec![TextRun::plain("Cap")],
             placement: FigurePlacement::Flow,
             dest_id: None,
+            scale_milli: None,
+            crop: None,
+            title_align: None,
+            caption_align: None,
         }],
     );
     let tight = emit_with_layout_tweak(&doc, |l| l.prose.figure.gap_after_title = 0.0);
@@ -1254,6 +1258,10 @@ fn figure_title_align_and_caption_band_affect_emit() {
             )],
             placement: FigurePlacement::Flow,
             dest_id: None,
+            scale_milli: None,
+            crop: None,
+            title_align: None,
+            caption_align: None,
         }],
     );
 
@@ -1333,6 +1341,10 @@ fn caption_and_title_justify_affect_emit() {
             )],
             placement: FigurePlacement::Flow,
             dest_id: None,
+            scale_milli: None,
+            crop: None,
+            title_align: None,
+            caption_align: None,
         }],
     );
 
@@ -1504,6 +1516,10 @@ fn caption_overflow_soft_only_differs_from_hard_break() {
             caption: vec![TextRun::plain(long)],
             placement: FigurePlacement::Flow,
             dest_id: None,
+            scale_milli: None,
+            crop: None,
+            title_align: None,
+            caption_align: None,
         }],
     );
 
@@ -1801,6 +1817,114 @@ fn figure_png_embeds_xobject() {
     let s = String::from_utf8_lossy(&bytes);
     assert!(s.contains("/Subtype /Image") || s.contains("/Subtype/Image"));
     write_tmp_sample("figure_sample.pdf", &bytes);
+}
+
+#[test]
+fn figure_scale_changes_emit_and_keeps_image_samples() {
+    let plain = note_doc(
+        "scale",
+        vec![figure_with_caption("A tiny PNG.", FigurePlacement::Flow)],
+    );
+    let half = note_doc(
+        "scale",
+        vec![
+            figure_with_caption("A tiny PNG.", FigurePlacement::Flow).with_figure_display(
+                Some(500),
+                None,
+                None,
+                None,
+            ),
+        ],
+    );
+    let plain_pdf = emit_pdf(&plain).expect("plain");
+    let half_pdf = emit_pdf(&half).expect("half");
+    assert_ne!(
+        plain_pdf, half_pdf,
+        "scale_milli should change the display size"
+    );
+    let plain_s = String::from_utf8_lossy(&plain_pdf);
+    let half_s = String::from_utf8_lossy(&half_pdf);
+    assert!(
+        plain_s.contains("/Width 32") && half_s.contains("/Width 32"),
+        "scale must not resample the PNG"
+    );
+    assert!(!half_s.contains("\nW\n"), "scale alone should not clip");
+}
+
+#[test]
+fn figure_crop_clips_and_keeps_full_png() {
+    let crop = FigureCrop::from_fractions(0.25, 0.0, 0.5, 1.0).expect("crop");
+    let plain = note_doc(
+        "crop",
+        vec![figure_with_caption("A tiny PNG.", FigurePlacement::Flow)],
+    );
+    let cropped = note_doc(
+        "crop",
+        vec![
+            figure_with_caption("A tiny PNG.", FigurePlacement::Flow).with_figure_display(
+                None,
+                Some(crop),
+                None,
+                None,
+            ),
+        ],
+    );
+    let plain_pdf = emit_pdf(&plain).expect("plain");
+    let cropped_pdf = emit_pdf(&cropped).expect("cropped");
+    assert_ne!(plain_pdf, cropped_pdf);
+    let plain_s = String::from_utf8_lossy(&plain_pdf);
+    let cropped_s = String::from_utf8_lossy(&cropped_pdf);
+    assert!(
+        plain_s.contains("/Width 32") && cropped_s.contains("/Width 32"),
+        "crop must keep the full PNG XObject"
+    );
+    assert!(
+        cropped_s.contains("\nW\n"),
+        "crop should emit a clipping path"
+    );
+    assert!(
+        !plain_s.contains("\nW\n"),
+        "uncropped figures stay on the unclipped paint path"
+    );
+}
+
+#[test]
+fn figure_title_and_caption_align_override_pack() {
+    let image = tiny_png_image();
+    let block = PrintBlock::figure(
+        image,
+        "swatch",
+        vec![TextRun::plain("Title")],
+        vec![TextRun::plain("Caption under the figure")],
+        FigurePlacement::Flow,
+    );
+    let doc = note_doc("align", vec![block.clone()]);
+    let end = note_doc(
+        "align",
+        vec![block.with_figure_display(
+            None,
+            None,
+            Some(LabelAlign::End),
+            Some(LabelAlign::Center),
+        )],
+    );
+    let pack_pdf = emit_pdf(&doc).expect("pack");
+    let override_pdf = emit_pdf(&end).expect("override");
+    assert_ne!(
+        pack_pdf, override_pdf,
+        "per-figure title_align and caption_align should override pack knobs"
+    );
+}
+
+#[test]
+fn figure_display_fields_omit_when_unset() {
+    let block = figure_with_caption("Cap", FigurePlacement::Flow);
+    let json = serde_json::to_string(&block).expect("json");
+    assert!(!json.contains("scale_milli"), "{json}");
+    assert!(!json.contains("title_align"), "{json}");
+    assert!(!json.contains("crop"), "{json}");
+    let back: PrintBlock = serde_json::from_str(&json).expect("parse");
+    assert_eq!(block, back);
 }
 
 #[test]

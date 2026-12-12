@@ -227,6 +227,24 @@ pub enum PrintBlock {
         /// Optional internal destination id (list-of-figures `GoTo`; THI-395).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         dest_id: Option<String>,
+        /// Extra scale on the fitted display size, in thousandths (`1000` = that
+        /// fitted size, `500` = half). `None` keeps the pack fit. Clamped to
+        /// `50..=4000`, and the result is never wider than the content box.
+        /// Source bytes are not resampled (THI-785).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        scale_milli: Option<u32>,
+        /// Crop window in source fractions. `None` shows the whole image.
+        /// Paint clips; the embedded samples stay the full PNG or JPEG (THI-785).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        crop: Option<FigureCrop>,
+        /// Title text alignment for this figure. `None` uses
+        /// `[figure].title_text_align` (THI-778).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        title_align: Option<LabelAlign>,
+        /// Caption text alignment for this figure. `None` uses
+        /// `[caption].text_align` (THI-778).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        caption_align: Option<LabelAlign>,
     },
     /// Math (LaTeX source; structured layout for `\frac` / scripts / display
     /// ∑∏ limits / matrices).
@@ -528,6 +546,10 @@ impl PrintBlock {
             caption,
             placement,
             dest_id: None,
+            scale_milli: None,
+            crop: None,
+            title_align: None,
+            caption_align: None,
         }
     }
 
@@ -548,7 +570,39 @@ impl PrintBlock {
             caption,
             placement,
             dest_id: Some(dest_id.into()),
+            scale_milli: None,
+            crop: None,
+            title_align: None,
+            caption_align: None,
         }
+    }
+
+    /// Set per-figure scale, crop, and title/caption alignment.
+    ///
+    /// No effect on blocks other than [`Self::Figure`]. `scale_milli` of `1000`
+    /// is the fitted size. See [`FigureCrop`] and [`LabelAlign`].
+    #[must_use]
+    pub fn with_figure_display(
+        mut self,
+        scale_milli: Option<u32>,
+        crop: Option<FigureCrop>,
+        title_align: Option<LabelAlign>,
+        caption_align: Option<LabelAlign>,
+    ) -> Self {
+        if let Self::Figure {
+            scale_milli: scale_slot,
+            crop: crop_slot,
+            title_align: title_slot,
+            caption_align: caption_slot,
+            ..
+        } = &mut self
+        {
+            *scale_slot = scale_milli.filter(|milli| *milli > 0);
+            *crop_slot = crop.filter(|window| !window.is_full() && window.has_area());
+            *title_slot = title_align;
+            *caption_slot = caption_align;
+        }
+        self
     }
 
     /// Multi-column body region (THI-391).
@@ -748,6 +802,112 @@ pub struct PrintImage {
     pub width_px: Option<u32>,
     /// Optional pixel height.
     pub height_px: Option<u32>,
+}
+
+/// Title or caption alignment for one figure (THI-778).
+///
+/// `start` is the left edge. This engine lays out left to right.
+/// `None` on the figure keeps the pack knob (`[figure].title_text_align` or
+/// `[caption].text_align`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LabelAlign {
+    /// Flush to the left of the title or caption band.
+    Start,
+    /// Center in the band.
+    Center,
+    /// Flush to the right of the band.
+    End,
+}
+
+impl LabelAlign {
+    /// Map onto in-band [`TextAlign`]. There is no justify here.
+    #[must_use]
+    pub fn to_text_align(self) -> TextAlign {
+        match self {
+            Self::Start => TextAlign::Left,
+            Self::Center => TextAlign::Center,
+            Self::End => TextAlign::Right,
+        }
+    }
+}
+
+/// Crop window on a figure, in basis points of the source (`10_000` = a full edge).
+///
+/// Origin is the top-left, the same way CSS object position is read. Paint
+/// clips to this window. The PNG or JPEG bytes embedded in the PDF stay whole.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FigureCrop {
+    /// Left edge, `0..=10_000`.
+    pub x: u16,
+    /// Top edge, `0..=10_000`.
+    pub y: u16,
+    /// Width, `1..=10_000`.
+    pub width: u16,
+    /// Height, `1..=10_000`.
+    pub height: u16,
+}
+
+impl FigureCrop {
+    /// The whole image.
+    pub const FULL: Self = Self {
+        x: 0,
+        y: 0,
+        width: 10_000,
+        height: 10_000,
+    };
+
+    /// Build from fractions in `0.0..=1.0`. Out-of-range values clamp.
+    ///
+    /// Returns [`None`] when the window has no area.
+    #[must_use]
+    pub fn from_fractions(x: f32, y: f32, width: f32, height: f32) -> Option<Self> {
+        let x = fraction_to_bps(x);
+        let y = fraction_to_bps(y);
+        let width = fraction_to_bps(width).min(10_000 - x);
+        let height = fraction_to_bps(height).min(10_000 - y);
+        let crop = Self {
+            x,
+            y,
+            width,
+            height,
+        };
+        crop.has_area().then_some(crop)
+    }
+
+    /// `[x, y, width, height]` as fractions of the source.
+    #[must_use]
+    pub fn fractions(self) -> [f32; 4] {
+        [
+            bps_to_fraction(self.x),
+            bps_to_fraction(self.y),
+            bps_to_fraction(self.width),
+            bps_to_fraction(self.height),
+        ]
+    }
+
+    /// True when the window covers the whole source.
+    #[must_use]
+    pub fn is_full(self) -> bool {
+        self.x == 0 && self.y == 0 && self.width >= 10_000 && self.height >= 10_000
+    }
+
+    /// True when both edges are at least one basis point.
+    #[must_use]
+    pub fn has_area(self) -> bool {
+        self.width > 0 && self.height > 0
+    }
+}
+
+fn fraction_to_bps(value: f32) -> u16 {
+    if !value.is_finite() {
+        return 0;
+    }
+    (value.clamp(0.0, 1.0) * 10_000.0).round() as u16
+}
+
+fn bps_to_fraction(value: u16) -> f32 {
+    f32::from(value.min(10_000)) / 10_000.0
 }
 
 /// Figure placement policy (no freeform x/y).

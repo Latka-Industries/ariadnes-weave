@@ -38,9 +38,9 @@ pub use emit::{emit_pdf, emit_pdf_with};
 pub use error::WeaveError;
 pub use font::{FaceId, FaceRef, FontBag};
 pub use ir::{
-    BreakHint, EmAmount, FigurePlacement, InlineStyle, LayoutOp, ListItem, MeasureFrac, NoteKind,
-    PlaceSkip, PrintBlock, PrintDocument, PrintImage, PrintMeta, PrintProfileId, RuleWidth,
-    SlideRegionContent, TableRow, TextRun, VspaceAmount,
+    BreakHint, EmAmount, FigureCrop, FigurePlacement, InlineStyle, LabelAlign, LayoutOp, ListItem,
+    MeasureFrac, NoteKind, PlaceSkip, PrintBlock, PrintDocument, PrintImage, PrintMeta,
+    PrintProfileId, RuleWidth, SlideRegionContent, TableRow, TextRun, VspaceAmount,
 };
 pub use knobs::{
     CaptionBand, CaptionOverflow, ChromeAlign, DEFAULT_FOOTER_INSET_PT, DeckKnobs,

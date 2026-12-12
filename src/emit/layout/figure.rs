@@ -3,7 +3,7 @@
 use crate::error::WeaveError;
 use crate::font::{FaceId, FaceRef, FontBag};
 use crate::image_prep::{PreparedImage, prepare_image};
-use crate::ir::{FigurePlacement, PrintImage, TextRun};
+use crate::ir::{FigureCrop, FigurePlacement, LabelAlign, PrintImage, TextRun};
 use crate::knobs::{FigureAlign, LayoutKnobs};
 use crate::profile::ProfileMetrics;
 
@@ -24,6 +24,10 @@ pub(super) struct PushFigureArgs<'a> {
     pub caption: &'a [TextRun],
     pub placement: FigurePlacement,
     pub dest_id: Option<&'a str>,
+    pub scale_milli: Option<u32>,
+    pub crop: Option<FigureCrop>,
+    pub title_align: Option<LabelAlign>,
+    pub caption_align: Option<LabelAlign>,
     pub metrics: &'a ProfileMetrics,
     pub fonts: &'a FontBag,
     pub knobs: &'a LayoutKnobs,
@@ -38,6 +42,7 @@ enum FigureVisual {
         height: f32,
         glue_after: bool,
         align: FigureAlign,
+        crop: Option<FigureCrop>,
     },
     Alt {
         line: LaidLine,
@@ -69,6 +74,10 @@ impl PushFigureArgs<'_> {
             caption,
             placement,
             dest_id,
+            scale_milli,
+            crop,
+            title_align,
+            caption_align,
             metrics,
             fonts,
             knobs,
@@ -93,7 +102,14 @@ impl PushFigureArgs<'_> {
         let glue_image_after = !caption.is_empty() || float_near;
 
         let visual = if let Ok(prepared) = prepare_image(image) {
-            let (width, height) = prepared.fit_width(max_w);
+            let (width, height, crop) = figure_box(
+                prepared.width,
+                prepared.height,
+                max_w,
+                content_w,
+                scale_milli,
+                crop,
+            );
             let img_idx = images.len();
             images.push(prepared);
             FigureVisual::Image {
@@ -102,6 +118,7 @@ impl PushFigureArgs<'_> {
                 height,
                 glue_after: glue_image_after,
                 align,
+                crop,
             }
         } else {
             let label = if alt.is_empty() {
@@ -132,9 +149,16 @@ impl PushFigureArgs<'_> {
         let gap_after_image = knobs.prose.figure.gap_after_image;
 
         let mut ctx = layout_ctx(metrics, fonts, knobs, glyph_sets, notes);
-        push_figure_title(&mut seg.1, title, band_w, &mut ctx)?;
+        push_figure_title(&mut seg.1, title, band_w, title_align, &mut ctx)?;
         push_visual(&mut seg.1, visual, gap_after_image);
-        finish_figure_caption(&mut seg.1, caption, empty_gap, band_w, &mut ctx)
+        finish_figure_caption(
+            &mut seg.1,
+            caption,
+            empty_gap,
+            band_w,
+            caption_align,
+            &mut ctx,
+        )
     }
 }
 
@@ -142,6 +166,7 @@ fn push_figure_title(
     out: &mut Vec<LaidItem>,
     title: &[TextRun],
     band_w: f32,
+    title_align: Option<LabelAlign>,
     ctx: &mut LayoutCtx<'_>,
 ) -> Result<(), WeaveError> {
     if title.is_empty() {
@@ -151,7 +176,7 @@ fn push_figure_title(
         out,
         title,
         ctx,
-        figure_title_layout(ctx.metrics, ctx.knobs, band_w),
+        figure_title_layout(ctx.metrics, ctx.knobs, band_w, title_align),
     )
 }
 
@@ -160,6 +185,7 @@ fn finish_figure_caption(
     caption: &[TextRun],
     empty_gap: f32,
     band_w: f32,
+    caption_align: Option<LabelAlign>,
     ctx: &mut LayoutCtx<'_>,
 ) -> Result<(), WeaveError> {
     if caption.is_empty() {
@@ -171,7 +197,7 @@ fn finish_figure_caption(
         out,
         &runs,
         ctx,
-        caption_layout(ctx.metrics, ctx.knobs, band_w),
+        caption_layout(ctx.metrics, ctx.knobs, band_w, caption_align),
     )
 }
 
@@ -183,6 +209,7 @@ fn push_visual(out: &mut Vec<LaidItem>, visual: FigureVisual, gap_after_image: f
             height,
             glue_after,
             align,
+            crop,
         } => {
             out.push(LaidItem::Image {
                 img_idx,
@@ -191,12 +218,55 @@ fn push_visual(out: &mut Vec<LaidItem>, visual: FigureVisual, gap_after_image: f
                 glue_after,
                 gap_after: gap_after_image,
                 align,
+                crop,
             });
         }
         FigureVisual::Alt { line, .. } => {
             out.push(LaidItem::Text(line));
         }
     }
+}
+
+/// Fitted display size for a figure, plus the crop paint should apply.
+///
+/// `scale_milli` multiplies the size after the pack width cap. `1000` is that
+/// fitted size. The box never grows past `content_w`. A full-image crop is
+/// dropped so paint stays on the unclipped path.
+pub(super) fn figure_box(
+    src_w: u32,
+    src_h: u32,
+    max_w: f32,
+    content_w: f32,
+    scale_milli: Option<u32>,
+    crop: Option<FigureCrop>,
+) -> (f32, f32, Option<FigureCrop>) {
+    let crop = crop.filter(|window| window.has_area() && !window.is_full());
+    let (box_w, box_h) = match crop {
+        Some(window) => {
+            let [_, _, width, height] = window.fractions();
+            (
+                (src_w as f32 * width).max(1.0),
+                (src_h as f32 * height).max(1.0),
+            )
+        }
+        None => (src_w as f32, src_h as f32),
+    };
+    let (fitted_w, fitted_h) = if box_w <= max_w {
+        (box_w, box_h)
+    } else {
+        let scale = max_w / box_w;
+        (max_w, box_h * scale)
+    };
+    let (width, height) = match scale_milli.filter(|milli| *milli > 0) {
+        Some(milli) => {
+            let factor = (milli.clamp(50, 4_000) as f32) / 1000.0;
+            let width = (fitted_w * factor).min(content_w.max(1.0)).max(1.0);
+            let height = fitted_h * (width / fitted_w);
+            (width, height)
+        }
+        None => (fitted_w, fitted_h),
+    };
+    (width, height, crop)
 }
 
 /// Replace the prior block's trailing gap with `[figure].gap_before`.
@@ -208,5 +278,34 @@ fn apply_figure_gap_before(items: &mut Vec<LaidItem>, gap_before: f32) {
         line.leading = gap_before;
     } else if !items.is_empty() {
         items.push(LaidItem::Text(LaidLine::gap(gap_before)));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::figure_box;
+    use crate::ir::FigureCrop;
+
+    #[test]
+    fn scale_halves_a_fitted_box() {
+        let (width, height, crop) = figure_box(100, 40, 200.0, 400.0, Some(500), None);
+        assert!((width - 50.0).abs() < 0.01, "{width}");
+        assert!((height - 20.0).abs() < 0.01, "{height}");
+        assert!(crop.is_none());
+    }
+
+    #[test]
+    fn crop_changes_aspect_before_the_width_cap() {
+        let crop = FigureCrop::from_fractions(0.0, 0.0, 0.5, 1.0).expect("crop");
+        let (width, height, painted) = figure_box(100, 40, 80.0, 400.0, None, Some(crop));
+        assert!((width - 50.0).abs() < 0.01, "{width}");
+        assert!((height - 40.0).abs() < 0.01, "{height}");
+        assert!(painted.is_some());
+    }
+
+    #[test]
+    fn full_crop_is_not_a_clip() {
+        let (_, _, painted) = figure_box(32, 24, 200.0, 400.0, None, Some(FigureCrop::FULL));
+        assert!(painted.is_none());
     }
 }

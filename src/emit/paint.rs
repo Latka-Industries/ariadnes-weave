@@ -6,6 +6,7 @@ use pdf_writer::{Content, Name, Str};
 
 use crate::error::WeaveError;
 use crate::font::{FaceId, FaceRef, FontBag, encode_gids, shape_text, shaped_width};
+use crate::ir::FigureCrop;
 use crate::knobs::{FigureAlign, LayoutKnobs, PageChromeBand, PageChromeKnobs, TextAlign};
 use crate::profile::ProfileMetrics;
 
@@ -574,6 +575,7 @@ impl PageCursor<'_> {
                 glue_after: _,
                 gap_after,
                 align,
+                crop,
             } => paint_image_item(
                 self.content,
                 &ImagePaint {
@@ -582,6 +584,7 @@ impl PageCursor<'_> {
                     height: *height,
                     gap_after: *gap_after,
                     align: *align,
+                    crop: *crop,
                 },
                 self.y,
                 self.bottom_limit,
@@ -790,6 +793,7 @@ struct ImagePaint {
     height: f32,
     gap_after: f32,
     align: FigureAlign,
+    crop: Option<FigureCrop>,
 }
 
 fn paint_image_item(
@@ -806,7 +810,20 @@ fn paint_image_item(
     let name = image_resource_name(image.img_idx);
     let x = metrics.margin_left + image.align.offset_x(metrics.content_width(), image.width);
     content.save_state();
-    content.transform([image.width, 0.0, 0.0, image.height, x, *y]);
+    if let Some(crop) = image.crop {
+        content.rect(x, *y, image.width, image.height);
+        content.clip_nonzero();
+        content.end_path();
+        let [crop_x, crop_y, crop_w, crop_h] = crop.fractions();
+        let placed_w = image.width / crop_w;
+        let placed_h = image.height / crop_h;
+        // Top-left crop origin → PDF bottom-left image origin.
+        let tx = x - crop_x * placed_w;
+        let ty = *y - (1.0 - crop_y - crop_h) * placed_h;
+        content.transform([placed_w, 0.0, 0.0, placed_h, tx, ty]);
+    } else {
+        content.transform([image.width, 0.0, 0.0, image.height, x, *y]);
+    }
     content.x_object(Name(&name));
     content.restore_state();
     *y -= image.gap_after;

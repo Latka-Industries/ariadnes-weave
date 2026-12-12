@@ -22,21 +22,6 @@ pub struct PreparedImage {
     pub height: u32,
 }
 
-impl PreparedImage {
-    /// Display size in PDF points, fitting within `max_w` while preserving aspect.
-    #[must_use]
-    pub fn fit_width(&self, max_w: f32) -> (f32, f32) {
-        let w = self.width as f32;
-        let h = self.height as f32;
-        if w <= max_w {
-            (w, h)
-        } else {
-            let scale = max_w / w;
-            (max_w, h * scale)
-        }
-    }
-}
-
 /// Prepare a [`PrintImage`] for embedding.
 ///
 /// # Errors
