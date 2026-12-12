@@ -106,6 +106,19 @@ Horizontal geometry is knob-driven (`align`, `max_width_factor`, `title_align`, 
 
 Deferred: top/bottom page float, text wrap beside figures, freeform x/y. D24 `\layout{place/vspace/rule}` stays separate from `\figure{}`.
 
+### Per-figure overrides (THI-778 / THI-785)
+
+Optional fields on `PrintBlock::Figure`. Omit them and the pack knobs above still apply. The image stays the original PNG or JPEG; nothing is re-encoded.
+
+| Field | Meaning |
+|-------|---------|
+| `scale_milli` | Thousandths of the fitted display size (`1000` = that size, `500` = half). Clamped to `50..=4000`, and never wider than the content box. |
+| `crop` | Window in basis points of the source (`10_000` = a full edge). Origin is the top-left. Paint clips; the XObject stays the full image. `FigureCrop::from_fractions` takes `0.0..=1.0`. |
+| `title_align` | `start` / `center` / `end` for the title text in its band. `start` is the left edge. |
+| `caption_align` | Same three values for the caption text. |
+
+Tables, code, math, and Mermaid do not carry a title or caption in this print IR, so these overrides apply to figures only.
+
 ## Category fonts (optional)
 
 Omit these keys to keep Liberation style mapping (bundled `defaults/prose.toml` omits them). Values are pin ids into `EmitOptions.pinned_faces` (same namespace as explicit `TextRun.face` / pack `fonts.toml`):
