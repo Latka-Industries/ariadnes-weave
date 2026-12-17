@@ -467,7 +467,18 @@ pub(super) fn push_list_lines(
     ctx: &mut LayoutCtx,
 ) -> Result<(), WeaveError> {
     for (i, item) in items.iter().enumerate() {
-        push_one_list_item(out, ordered, item, i, band_indent, depth, text_align, ctx)?;
+        push_one_list_item(
+            out,
+            ListPlace {
+                ordered,
+                item,
+                index: i,
+                band_indent,
+                depth,
+                text_align,
+            },
+            ctx,
+        )?;
     }
     // Only top-level lists trail into the next CV entry; nested trailers
     // were stacking a fat gap after every sub-bullet group.
@@ -479,17 +490,28 @@ pub(super) fn push_list_lines(
     Ok(())
 }
 
-#[allow(clippy::too_many_arguments)]
-fn push_one_list_item(
-    out: &mut Vec<LaidItem>,
+struct ListPlace<'a> {
     ordered: bool,
-    item: &crate::ir::ListItem,
+    item: &'a crate::ir::ListItem,
     index: usize,
     band_indent: u32,
     depth: usize,
     text_align: TextAlign,
+}
+
+fn push_one_list_item(
+    out: &mut Vec<LaidItem>,
+    place: ListPlace<'_>,
     ctx: &mut LayoutCtx,
 ) -> Result<(), WeaveError> {
+    let ListPlace {
+        ordered,
+        item,
+        index,
+        band_indent,
+        depth,
+        text_align,
+    } = place;
     let marker = shape_list_marker(ordered, index, band_indent, depth, ctx)?;
     let gutter = ctx.knobs.prose.list.end_gutter.max(0.0);
     let max_width = (ctx.metrics.content_width() - marker.body_indent - gutter)

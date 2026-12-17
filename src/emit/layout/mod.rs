@@ -57,16 +57,18 @@ pub(super) fn collect_layout(
     for block in &doc.blocks {
         layout_block(
             block,
-            metrics,
-            metrics,
-            fonts,
-            knobs,
-            &mut segments,
-            &mut images,
-            &mut glyph_sets,
-            &mut notes,
-            None,
-            &mut section_stack,
+            &mut LayoutWalk {
+                layout_metrics: metrics,
+                doc_metrics: metrics,
+                fonts,
+                knobs,
+                segments: &mut segments,
+                images: &mut images,
+                glyph_sets: &mut glyph_sets,
+                notes: &mut notes,
+                inherit_align: None,
+                section_stack: &mut section_stack,
+            },
         )?;
     }
 
@@ -177,16 +179,18 @@ fn dump_endnotes(
     for block in &extra {
         layout_block(
             block,
-            metrics,
-            metrics,
-            fonts,
-            knobs,
-            segments,
-            images,
-            glyph_sets,
-            &mut unused,
-            None,
-            &mut section_stack,
+            &mut LayoutWalk {
+                layout_metrics: metrics,
+                doc_metrics: metrics,
+                fonts,
+                knobs,
+                segments,
+                images,
+                glyph_sets,
+                notes: &mut unused,
+                inherit_align: None,
+                section_stack: &mut section_stack,
+            },
         )?;
     }
     Ok(())
@@ -293,24 +297,25 @@ fn push_heading_section(
     body
 }
 
-#[allow(clippy::too_many_arguments)]
-fn layout_block(
-    block: &PrintBlock,
-    layout_metrics: &ProfileMetrics,
-    doc_metrics: &ProfileMetrics,
-    fonts: &FontBag,
-    knobs: &LayoutKnobs,
-    segments: &mut Vec<LayoutSegment>,
-    images: &mut Vec<PreparedImage>,
-    glyph_sets: &mut GlyphSets,
-    notes: &mut NoteBook,
+/// Shared state for one layout walk over print blocks.
+struct LayoutWalk<'a> {
+    layout_metrics: &'a ProfileMetrics,
+    doc_metrics: &'a ProfileMetrics,
+    fonts: &'a FontBag,
+    knobs: &'a LayoutKnobs,
+    segments: &'a mut Vec<LayoutSegment>,
+    images: &'a mut Vec<PreparedImage>,
+    glyph_sets: &'a mut GlyphSets,
+    notes: &'a mut NoteBook,
     inherit_align: Option<TextAlign>,
-    section_stack: &mut Vec<(u8, f32)>,
-) -> Result<(), WeaveError> {
+    section_stack: &'a mut Vec<(u8, f32)>,
+}
+
+fn layout_block(block: &PrintBlock, walk: &mut LayoutWalk<'_>) -> Result<(), WeaveError> {
     match block {
         PrintBlock::Break(hint) => {
             if hint.forces_page_break() {
-                segments.push((ForcedBreak::Always, Vec::new()));
+                walk.segments.push((ForcedBreak::Always, Vec::new()));
             }
         }
         PrintBlock::Note { .. } => {}
@@ -321,16 +326,24 @@ fn layout_block(
             dest_id,
             body_size,
         } => {
-            let section_body = push_heading_section(*level, *body_size, section_stack, doc_metrics);
-            let metrics = effective_section_metrics(layout_metrics, doc_metrics, section_body);
-            let mut ctx = layout_ctx(&metrics, fonts, knobs, glyph_sets, notes);
+            let section_body =
+                push_heading_section(*level, *body_size, walk.section_stack, walk.doc_metrics);
+            let metrics =
+                effective_section_metrics(walk.layout_metrics, walk.doc_metrics, section_body);
+            let mut ctx = layout_ctx(
+                &metrics,
+                walk.fonts,
+                walk.knobs,
+                walk.glyph_sets,
+                walk.notes,
+            );
             layout_heading(
                 *level,
                 runs,
                 *break_before,
                 dest_id.as_deref(),
                 &mut ctx,
-                segments,
+                walk.segments,
             )?;
         }
         PrintBlock::TocEntry {
@@ -341,9 +354,9 @@ fn layout_block(
             leaders,
         } => {
             let metrics = effective_section_metrics(
-                layout_metrics,
-                doc_metrics,
-                current_section_body(section_stack, doc_metrics),
+                walk.layout_metrics,
+                walk.doc_metrics,
+                current_section_body(walk.section_stack, walk.doc_metrics),
             );
             PushTocEntryArgs {
                 title,
@@ -352,11 +365,11 @@ fn layout_block(
                 indent: *indent,
                 leaders: *leaders,
                 metrics: &metrics,
-                fonts,
-                knobs,
-                segments,
-                glyph_sets,
-                notes,
+                fonts: walk.fonts,
+                knobs: walk.knobs,
+                segments: walk.segments,
+                glyph_sets: walk.glyph_sets,
+                notes: walk.notes,
             }
             .run()?
         }
@@ -366,57 +379,35 @@ fn layout_block(
         | PrintBlock::Code { .. }
         | PrintBlock::List { .. } => {
             let metrics = effective_section_metrics(
-                layout_metrics,
-                doc_metrics,
-                current_section_body(section_stack, doc_metrics),
+                walk.layout_metrics,
+                walk.doc_metrics,
+                current_section_body(walk.section_stack, walk.doc_metrics),
             );
-            layout_flow_block(
-                block,
-                &metrics,
-                fonts,
-                knobs,
-                segments,
-                glyph_sets,
-                notes,
-                inherit_align,
-            )?
+            layout_flow_block(block, &metrics, walk)?
         }
         other => {
             let metrics = effective_section_metrics(
-                layout_metrics,
-                doc_metrics,
-                current_section_body(section_stack, doc_metrics),
+                walk.layout_metrics,
+                walk.doc_metrics,
+                current_section_body(walk.section_stack, walk.doc_metrics),
             );
-            layout_structure_block(
-                other,
-                layout_metrics,
-                doc_metrics,
-                &metrics,
-                fonts,
-                knobs,
-                segments,
-                images,
-                glyph_sets,
-                notes,
-                inherit_align,
-                section_stack,
-            )?
+            layout_structure_block(other, &metrics, walk)?
         }
     }
     Ok(())
 }
 
-#[allow(clippy::too_many_arguments)]
 fn layout_flow_block(
     block: &PrintBlock,
     metrics: &ProfileMetrics,
-    fonts: &FontBag,
-    knobs: &LayoutKnobs,
-    segments: &mut [LayoutSegment],
-    glyph_sets: &mut GlyphSets,
-    notes: &mut NoteBook,
-    inherit_align: Option<TextAlign>,
+    walk: &mut LayoutWalk<'_>,
 ) -> Result<(), WeaveError> {
+    let fonts = walk.fonts;
+    let knobs = walk.knobs;
+    let inherit_align = walk.inherit_align;
+    let segments = &mut *walk.segments;
+    let glyph_sets = &mut *walk.glyph_sets;
+    let notes = &mut *walk.notes;
     let mut ctx = layout_ctx(metrics, fonts, knobs, glyph_sets, notes);
     match block {
         PrintBlock::Paragraph {
@@ -464,21 +455,21 @@ fn layout_flow_block(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 fn layout_structure_block(
     block: &PrintBlock,
-    layout_metrics: &ProfileMetrics,
-    doc_metrics: &ProfileMetrics,
     metrics: &ProfileMetrics,
-    fonts: &FontBag,
-    knobs: &LayoutKnobs,
-    segments: &mut Vec<LayoutSegment>,
-    images: &mut Vec<PreparedImage>,
-    glyph_sets: &mut GlyphSets,
-    notes: &mut NoteBook,
-    inherit_align: Option<TextAlign>,
-    section_stack: &mut Vec<(u8, f32)>,
+    walk: &mut LayoutWalk<'_>,
 ) -> Result<(), WeaveError> {
+    let layout_metrics = walk.layout_metrics;
+    let doc_metrics = walk.doc_metrics;
+    let fonts = walk.fonts;
+    let knobs = walk.knobs;
+    let inherit_align = walk.inherit_align;
+    let segments = &mut *walk.segments;
+    let images = &mut *walk.images;
+    let glyph_sets = &mut *walk.glyph_sets;
+    let notes = &mut *walk.notes;
+    let section_stack = &mut *walk.section_stack;
     match block {
         PrintBlock::Table { rows, dest_id } => {
             let mut ctx = layout_ctx(metrics, fonts, knobs, glyph_sets, notes);

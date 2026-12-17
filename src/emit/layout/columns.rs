@@ -9,7 +9,7 @@ use crate::profile::ProfileMetrics;
 
 use super::super::notes::NoteBook;
 use super::super::types::{ForcedBreak, GlyphSets, LaidColumns, LaidItem, LayoutSegment};
-use super::layout_block;
+use super::{LayoutWalk, layout_block};
 
 /// Arguments for [`layout_columns`].
 pub(super) struct LayoutColumnsArgs<'a> {
@@ -96,31 +96,35 @@ pub(super) fn layout_columns(args: LayoutColumnsArgs<'_>) -> Result<(), WeaveErr
             flush_flow_bands(&mut flow, n, gap_pt, col_w, max_h, segments);
             layout_block(
                 child,
-                metrics,
-                doc_metrics,
-                fonts,
-                knobs,
-                segments,
-                images,
-                glyph_sets,
-                notes,
-                inherit_align,
-                section_stack,
+                &mut LayoutWalk {
+                    layout_metrics: metrics,
+                    doc_metrics,
+                    fonts,
+                    knobs,
+                    segments,
+                    images,
+                    glyph_sets,
+                    notes,
+                    inherit_align,
+                    section_stack,
+                },
             )?;
         } else {
             let mut temp: Vec<LayoutSegment> = vec![(ForcedBreak::None, Vec::new())];
             layout_block(
                 child,
-                &col_metrics,
-                doc_metrics,
-                fonts,
-                knobs,
-                &mut temp,
-                images,
-                glyph_sets,
-                notes,
-                inherit_align,
-                section_stack,
+                &mut LayoutWalk {
+                    layout_metrics: &col_metrics,
+                    doc_metrics,
+                    fonts,
+                    knobs,
+                    segments: &mut temp,
+                    images,
+                    glyph_sets,
+                    notes,
+                    inherit_align,
+                    section_stack,
+                },
             )?;
             for (forced, items) in temp {
                 if matches!(forced, ForcedBreak::Always) && !flow.is_empty() {
