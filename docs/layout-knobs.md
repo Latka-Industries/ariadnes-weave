@@ -201,6 +201,8 @@ Not knob-driven; IR + emit behavior:
 | `PrintBlock::TocEntry` | Title + optional leaders + flush-right page column; `page_label: None` + `dest_id` → resolve after layout; `GoTo` when dest resolves |
 | `Heading` / `Figure` / `Table` `dest_id` | Zero-height dest markers for page resolve (TOC / LOF / LOT) |
 | `Heading.body_size` | Optional `u16` PDF points. Section body (and derived heading/quote/caption sizes) from that heading until the next same-or-higher-level heading. Absent → profile body size (**0.2.15**, THI-435) |
+| `Heading.leading_milli` | Optional line height in thousandths of the section font size (`1150` = 1.15). Set: do not also scale the document leading. Absent: keep the THI-435 size ratio. A nested heading inherits until it sets its own; a same-or-higher heading replaces it (**0.2.20**, THI-811) |
+| `Heading.space_before_pt` / `space_after_pt` | Optional points before / after each paragraph, list, and quote in the section. Absent edge keeps the pack / page-setup gap. Same scope and inheritance as `leading_milli` (**0.2.20**, THI-811) |
 | `TextRun.size_milli_pt` | Optional mid-doc size in milli-points (12000 = 12pt). Overrides category/section size for that run only (**0.2.16**, THI-713) |
 | PDF `/Outlines` | Built from headings that carry a resolvable `dest_id` (same Fit dests as TOC `GoTo`) |
 

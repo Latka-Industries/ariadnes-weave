@@ -22,6 +22,9 @@ fn hello_doc() -> PrintDocument {
                 break_before: BreakHint::None,
                 dest_id: None,
                 body_size: None,
+                leading_milli: None,
+                space_before_pt: None,
+                space_after_pt: None,
             },
             PrintBlock::Paragraph {
                 runs: vec![TextRun::plain(
@@ -50,6 +53,9 @@ fn quadratic_formula_doc() -> PrintDocument {
                 break_before: BreakHint::None,
                 dest_id: None,
                 body_size: None,
+                leading_milli: None,
+                space_before_pt: None,
+                space_after_pt: None,
             },
             PrintBlock::Math {
                 display: true,
@@ -76,6 +82,9 @@ fn sum_limits_doc() -> PrintDocument {
                 break_before: BreakHint::None,
                 dest_id: None,
                 body_size: None,
+                leading_milli: None,
+                space_before_pt: None,
+                space_after_pt: None,
             },
             PrintBlock::Math {
                 display: true,
@@ -146,6 +155,9 @@ fn manuscript_two_chapters() -> PrintDocument {
                 break_before: BreakHint::None,
                 dest_id: None,
                 body_size: None,
+                leading_milli: None,
+                space_before_pt: None,
+                space_after_pt: None,
             },
             PrintBlock::Paragraph {
                 runs: vec![TextRun::plain("Body of chapter one.")],
@@ -158,6 +170,9 @@ fn manuscript_two_chapters() -> PrintDocument {
                 break_before: BreakHint::None,
                 dest_id: None,
                 body_size: None,
+                leading_milli: None,
+                space_before_pt: None,
+                space_after_pt: None,
             },
             PrintBlock::Paragraph {
                 runs: vec![TextRun::plain("Body of chapter two.")],
@@ -205,22 +220,22 @@ fn page_dict_count(pdf: &[u8]) -> usize {
 
 /// Pin: bump intentionally when emit layout/fonts/version (PDF Producer) change.
 const HELLO_PRINT_V0_SHA256: &str =
-    "6f64aaadcb796bd079a8f9d1518334b28274e3a217412e04328a7e83dfddc860";
+    "819fdbf0584ec58412f8624d6c43fbc619665d23c1ad43094f40447d30a18b84";
 
 /// Pin: bump intentionally when manuscript literary layout/fonts/version change.
 const MANUSCRIPT_TWO_CHAPTER_SHA256: &str =
-    "401fc96b798abd8ba24ebcfdb113143e1f4cbee8545695167b73bc5caf573e92";
+    "0cfb70474272ef83bfb18f768aa7472f802f2a292750744feef785a7bfe0e0af";
 
 /// Pin: bump intentionally when math box layout/version change.
 const QUADRATIC_FORMULA_SHA256: &str =
-    "66c0354f5d1bfc35bd898aa0a079ccdd3d292e3d025abc94d9d08f15842e4786";
+    "72864631512e98867029153f5b0b47aca44a580c06c71878175a57aed41bdd1e";
 
 /// Pin: bump intentionally when display ∑/∏ under/over limit layout changes.
-const SUM_LIMITS_SHA256: &str = "2744fbde14fa83b5a7b3f2671a76f6c0cacaf5731e6ae3810c51bcf1a9ab5b7c";
+const SUM_LIMITS_SHA256: &str = "b1ec3876c3c7892ddc08d4495f505a89047c78a6062bd7297cd3d65e1a2dad8a";
 
 /// Pin: bump intentionally when layout place/vspace/rule paint changes.
 const LAYOUT_PLACE_FLUSH_SHA256: &str =
-    "d771d3ba90e597822c1237d802d12384263593899dae2a85e505a96ef8ed668b";
+    "121b7bc43c0d97f6f3082a3b188f55515420d168ceea926b36059ca44dc23e58";
 
 #[test]
 fn emit_is_byte_identical_across_runs() {

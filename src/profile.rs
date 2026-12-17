@@ -81,10 +81,10 @@ impl ProfileMetrics {
     /// True when all four insets equal [`Self::margin`].
     #[must_use]
     pub fn margins_uniform(self) -> bool {
-        self.margin_left == self.margin
-            && self.margin_right == self.margin
-            && self.margin_top == self.margin
-            && self.margin_bottom == self.margin
+        same_pt(self.margin_left, self.margin)
+            && same_pt(self.margin_right, self.margin)
+            && same_pt(self.margin_top, self.margin)
+            && same_pt(self.margin_bottom, self.margin)
     }
 
     /// Set body size and scale leading by the size ratio (keep factor).
@@ -222,6 +222,15 @@ impl DocMode {
             Self::Resume => (9.5, 11.5 / 9.5, 8.0, false, false, false),
         }
     }
+}
+
+/// Exact point equality. Signed zeroes compare equal; distinct `NaN` payloads do not.
+fn same_pt(left: f32, right: f32) -> bool {
+    let left = left.to_bits();
+    let right = right.to_bits();
+    left == right
+        || (left == 0.0_f32.to_bits() && right == (-0.0_f32).to_bits())
+        || (left == (-0.0_f32).to_bits() && right == 0.0_f32.to_bits())
 }
 
 /// Compose metrics from orthogonal axes (used by coupled profile ids).

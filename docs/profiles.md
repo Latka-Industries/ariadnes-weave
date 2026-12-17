@@ -120,6 +120,7 @@ These are IR/emit features, not separate profile ids:
 | `Columns` | Continuous body columns; headings/bands/math/tables stay in-column (THI-416); figures still span |
 | Figure/table dests | Optional `dest_id` for LOF/LOT page resolve |
 | Section body size | Optional `Heading.body_size` (`u16` PDF points). Applies from that heading through the next heading of the same or higher level. Absent → profile body size; leading scales with the section ratio. Helpers: `heading_sized` / `heading_dest_sized` (THI-435, **0.2.15**) |
+| Section leading and gaps | Optional `leading_milli`, `space_before_pt`, and `space_after_pt` on the same heading. Leading is thousandths of the section font size; the point gaps apply to paragraphs, lists, and quotes. Nested headings inherit unset fields. Helper: `heading_section` (THI-811, **0.2.20**) |
 | Mid-doc run size | Optional `TextRun.size_milli_pt` (`u32`, 12000 = 12pt) overrides that run's layout size (THI-713, **0.2.16**) |
 | Pack Page setup | Sparse `[page.setup]` in pack `weave.toml`: `margin` / `body_pt` / `leading_factor` on top of the profile (THI-722, **0.2.16**) |
 

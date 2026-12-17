@@ -180,7 +180,7 @@ impl DocumentSetupKnobs {
                 None => page.footer.enabled = false,
                 Some(template) => {
                     page.footer.enabled = true;
-                    page.footer.format = template.to_owned();
+                    template.clone_into(&mut page.footer.format);
                 }
             }
         }

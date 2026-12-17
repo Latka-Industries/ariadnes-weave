@@ -111,7 +111,7 @@ impl Parser<'_> {
                     ),
                 ));
             }
-            self.apply_page_decl(sheet, &prop, &value, line, column)?;
+            Self::apply_page_decl(sheet, &prop, &value, line, column)?;
             self.eat_semi();
         }
         self.bump();
@@ -119,7 +119,6 @@ impl Parser<'_> {
     }
 
     fn apply_page_decl(
-        &self,
         sheet: &mut CssStylesheet,
         prop: &str,
         value: &[Token],
@@ -243,8 +242,7 @@ impl Parser<'_> {
         let mut value = Vec::new();
         loop {
             match self.peek().map(|t| &t.kind) {
-                None => break,
-                Some(TokenKind::Semi | TokenKind::RBrace) => break,
+                None | Some(TokenKind::Semi | TokenKind::RBrace) => break,
                 Some(TokenKind::Bang) => {
                     return Err(self.err_here("`!important` is not supported"));
                 }
@@ -309,15 +307,10 @@ impl Parser<'_> {
     }
 
     fn here(&self) -> (usize, usize) {
-        self.tokens
-            .get(self.index)
-            .map(|t| (t.line, t.column))
-            .unwrap_or_else(|| {
-                self.tokens
-                    .last()
-                    .map(|t| (t.line, t.column))
-                    .unwrap_or((1, 1))
-            })
+        self.tokens.get(self.index).map_or_else(
+            || self.tokens.last().map_or((1, 1), |t| (t.line, t.column)),
+            |t| (t.line, t.column),
+        )
     }
 }
 
@@ -858,134 +851,135 @@ fn length_to_pt(value: f32, unit: &str) -> Result<f32, String> {
     }
 }
 
+enum TokenStep {
+    Skip(usize),
+    Emit(Token, usize),
+}
+
 fn tokenize(css: &str) -> Result<Vec<Token>, CssError> {
     let mut tokens = Vec::new();
-    let bytes = css.as_bytes();
-    let mut i = 0;
-    if css.starts_with('\u{feff}') {
-        i = '\u{feff}'.len_utf8();
-    }
-    while i < bytes.len() {
-        let ch = css[i..].chars().next().expect("index on char boundary");
-        let (line, column) = line_col(css, i);
-        if ch.is_whitespace() {
-            i += ch.len_utf8();
-            continue;
-        }
-        if ch == '/' {
-            if bytes.get(i + 1) == Some(&b'*') {
-                i = skip_comment(css, i)?;
-                continue;
+    let mut i = if css.starts_with('\u{feff}') {
+        '\u{feff}'.len_utf8()
+    } else {
+        0
+    };
+    while i < css.len() {
+        match next_token(css, i)? {
+            TokenStep::Skip(next) => i = next,
+            TokenStep::Emit(token, next) => {
+                tokens.push(token);
+                i = next;
             }
-            return Err(CssError::new(
-                line,
-                column,
-                "unexpected `/` (comments must be /* */)",
-            ));
         }
-        if ch == '"' || ch == '\'' {
-            let (text, next) = read_string(css, i, ch)?;
-            tokens.push(Token {
-                kind: TokenKind::String(text),
-                line,
-                column,
-            });
-            i = next;
-            continue;
-        }
-        if ch == '#' {
-            let (hex, next) = read_hash(css, i)?;
-            tokens.push(Token {
-                kind: TokenKind::Hash(hex),
-                line,
-                column,
-            });
-            i = next;
-            continue;
-        }
-        if ch == '.'
-            && bytes
-                .get(i + 1)
-                .is_some_and(|b| b.is_ascii_alphabetic() || *b == b'_' || *b == b'-')
-        {
-            return Err(CssError::new(
-                line,
-                column,
-                "class selectors are not supported",
-            ));
-        }
-        if ch == '*' {
-            return Err(CssError::new(
-                line,
-                column,
-                "the universal selector is not supported",
-            ));
-        }
-        if ch == '[' {
-            return Err(CssError::new(
-                line,
-                column,
-                "attribute selectors are not supported",
-            ));
-        }
-        if matches!(ch, '>' | '+' | '~') {
-            return Err(CssError::new(line, column, "combinators are not supported"));
-        }
-        if ch == '@' {
-            let (name, next) = read_ident(css, i + 1)?;
-            if name.is_empty() {
-                return Err(CssError::new(line, column, "expected an at-rule name"));
-            }
-            tokens.push(Token {
-                kind: TokenKind::At(name),
-                line,
-                column,
-            });
-            i = next;
-            continue;
-        }
-        if is_number_start(css, i) {
-            let (token, next) = read_number(css, i)?;
-            tokens.push(token);
-            i = next;
-            continue;
-        }
-        if is_ident_start(ch) {
-            let (name, next) = read_ident(css, i)?;
-            if name.starts_with("--") {
-                return Err(CssError::new(
-                    line,
-                    column,
-                    "custom properties are not supported",
-                ));
-            }
-            tokens.push(Token {
-                kind: TokenKind::Ident(name),
-                line,
-                column,
-            });
-            i = next;
-            continue;
-        }
-        let kind = match ch {
-            ',' => TokenKind::Comma,
-            ':' => TokenKind::Colon,
-            ';' => TokenKind::Semi,
-            '{' => TokenKind::LBrace,
-            '}' => TokenKind::RBrace,
-            '!' => TokenKind::Bang,
-            other => {
-                return Err(CssError::new(
-                    line,
-                    column,
-                    format!("unexpected character `{other}`"),
-                ));
-            }
-        };
-        tokens.push(Token { kind, line, column });
-        i += ch.len_utf8();
     }
     Ok(tokens)
+}
+
+fn next_token(css: &str, i: usize) -> Result<TokenStep, CssError> {
+    let ch = css[i..].chars().next().expect("index on char boundary");
+    let (line, column) = line_col(css, i);
+    if ch.is_whitespace() {
+        return Ok(TokenStep::Skip(i + ch.len_utf8()));
+    }
+    if ch == '/' {
+        return scan_slash(css, i, line, column);
+    }
+    if ch == '"' || ch == '\'' {
+        let (text, next) = read_string(css, i, ch)?;
+        return Ok(emit(TokenKind::String(text), line, column, next));
+    }
+    if ch == '#' {
+        let (hex, next) = read_hash(css, i)?;
+        return Ok(emit(TokenKind::Hash(hex), line, column, next));
+    }
+    if let Some(message) = unsupported_selector(css, i, ch) {
+        return Err(CssError::new(line, column, message));
+    }
+    if ch == '@' {
+        return scan_at(css, i, line, column);
+    }
+    if is_number_start(css, i) {
+        let (token, next) = read_number(css, i)?;
+        return Ok(TokenStep::Emit(token, next));
+    }
+    if is_ident_start(ch) {
+        return scan_ident(css, i, line, column);
+    }
+    scan_punct(ch, line, column, i)
+}
+
+fn emit(kind: TokenKind, line: usize, column: usize, next: usize) -> TokenStep {
+    TokenStep::Emit(Token { kind, line, column }, next)
+}
+
+fn scan_slash(css: &str, i: usize, line: usize, column: usize) -> Result<TokenStep, CssError> {
+    if css.as_bytes().get(i + 1) == Some(&b'*') {
+        return Ok(TokenStep::Skip(skip_comment(css, i)?));
+    }
+    Err(CssError::new(
+        line,
+        column,
+        "unexpected `/` (comments must be /* */)",
+    ))
+}
+
+fn unsupported_selector(css: &str, i: usize, ch: char) -> Option<&'static str> {
+    let class_byte = css
+        .as_bytes()
+        .get(i + 1)
+        .is_some_and(|byte| is_class_byte(*byte));
+    if ch == '.' && class_byte {
+        return Some("class selectors are not supported");
+    }
+    match ch {
+        '*' => Some("the universal selector is not supported"),
+        '[' => Some("attribute selectors are not supported"),
+        '>' | '+' | '~' => Some("combinators are not supported"),
+        _ => None,
+    }
+}
+
+fn is_class_byte(byte: u8) -> bool {
+    byte.is_ascii_alphabetic() || byte == b'_' || byte == b'-'
+}
+
+fn scan_at(css: &str, i: usize, line: usize, column: usize) -> Result<TokenStep, CssError> {
+    let (name, next) = read_ident(css, i + 1);
+    if name.is_empty() {
+        return Err(CssError::new(line, column, "expected an at-rule name"));
+    }
+    Ok(emit(TokenKind::At(name), line, column, next))
+}
+
+fn scan_ident(css: &str, i: usize, line: usize, column: usize) -> Result<TokenStep, CssError> {
+    let (name, next) = read_ident(css, i);
+    if name.starts_with("--") {
+        return Err(CssError::new(
+            line,
+            column,
+            "custom properties are not supported",
+        ));
+    }
+    Ok(emit(TokenKind::Ident(name), line, column, next))
+}
+
+fn scan_punct(ch: char, line: usize, column: usize, i: usize) -> Result<TokenStep, CssError> {
+    let kind = match ch {
+        ',' => TokenKind::Comma,
+        ':' => TokenKind::Colon,
+        ';' => TokenKind::Semi,
+        '{' => TokenKind::LBrace,
+        '}' => TokenKind::RBrace,
+        '!' => TokenKind::Bang,
+        other => {
+            return Err(CssError::new(
+                line,
+                column,
+                format!("unexpected character `{other}`"),
+            ));
+        }
+    };
+    Ok(emit(kind, line, column, i + ch.len_utf8()))
 }
 
 fn skip_comment(css: &str, start: usize) -> Result<usize, CssError> {
@@ -1028,7 +1022,7 @@ fn read_string(css: &str, start: usize, quote: char) -> Result<(String, usize), 
 fn read_hash(css: &str, start: usize) -> Result<(String, usize), CssError> {
     let (line, column) = line_col(css, start);
     let rest = &css[start + 1..];
-    let hex: String = rest.chars().take_while(|c| c.is_ascii_hexdigit()).collect();
+    let hex: String = rest.chars().take_while(char::is_ascii_hexdigit).collect();
     if hex.len() != 3 && hex.len() != 6 {
         return Err(CssError::new(
             line,
@@ -1040,7 +1034,7 @@ fn read_hash(css: &str, start: usize) -> Result<(String, usize), CssError> {
     Ok((hex, next))
 }
 
-fn read_ident(css: &str, start: usize) -> Result<(String, usize), CssError> {
+fn read_ident(css: &str, start: usize) -> (String, usize) {
     let mut end = start;
     for ch in css[start..].chars() {
         if is_ident_char(ch) {
@@ -1049,7 +1043,7 @@ fn read_ident(css: &str, start: usize) -> Result<(String, usize), CssError> {
             break;
         }
     }
-    Ok((css[start..end].to_string(), end))
+    (css[start..end].to_string(), end)
 }
 
 fn read_number(css: &str, start: usize) -> Result<(Token, usize), CssError> {
@@ -1093,7 +1087,7 @@ fn read_number(css: &str, start: usize) -> Result<(Token, usize), CssError> {
         ));
     }
     if i < bytes.len() && is_ident_start(css[i..].chars().next().unwrap_or(' ')) {
-        let (unit, next) = read_ident(css, i)?;
+        let (unit, next) = read_ident(css, i);
         return Ok((
             Token {
                 kind: TokenKind::Dimension(value, unit),
@@ -1121,7 +1115,7 @@ fn is_number_start(css: &str, index: usize) -> bool {
     }
     match bytes.get(i) {
         Some(b'0'..=b'9') => true,
-        Some(b'.') => bytes.get(i + 1).is_some_and(|b| b.is_ascii_digit()),
+        Some(b'.') => bytes.get(i + 1).is_some_and(u8::is_ascii_digit),
         _ => false,
     }
 }
