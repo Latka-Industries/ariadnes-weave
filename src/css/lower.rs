@@ -323,7 +323,7 @@ fn apply_code(
         knobs.prose.code.color = Some(color);
     }
     if let Some(family) = &style.font_family {
-        let first = family.names.first().map(|s| s.as_str()).unwrap_or("");
+        let first = family.names.first().map_or("", |s| s.as_str());
         if !first.eq_ignore_ascii_case("monospace") {
             warnings.push(CssWarning {
                 line: 1,

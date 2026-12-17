@@ -259,8 +259,7 @@ fn resolved_quote_align(
 fn current_section_body(section_stack: &[(u8, f32)], doc_metrics: &ProfileMetrics) -> f32 {
     section_stack
         .last()
-        .map(|(_, body)| *body)
-        .unwrap_or(doc_metrics.body_size)
+        .map_or(doc_metrics.body_size, |(_, body)| *body)
 }
 
 /// Clone layout metrics with section-scaled body size and leading (THI-435).
@@ -292,7 +291,7 @@ fn push_heading_section(
     {
         section_stack.pop();
     }
-    let body = body_size.map(f32::from).unwrap_or(doc_metrics.body_size);
+    let body = body_size.map_or(doc_metrics.body_size, f32::from);
     section_stack.push((level, body));
     body
 }
