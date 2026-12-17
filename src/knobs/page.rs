@@ -108,7 +108,7 @@ impl DocumentSetupKnobs {
     ///   the sides.
     /// - `body_pt` replaces body size when `Some` and `> 0`; if `leading_factor`
     ///   is unset, leading scales by the size ratio (same idea as section
-    ///   `Heading.body_size`).
+    ///   `Heading.body_size` without `leading_milli`).
     /// - `leading_factor` sets `body_leading = body_size × factor` when `Some`
     ///   and `> 0` (uses the post-`body_pt` size).
     ///

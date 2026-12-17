@@ -92,8 +92,16 @@ impl PrintProfileId {
 
 /// Optional metrics a heading applies to the following section (THI-435 / THI-811).
 ///
-/// Absent fields keep the document default. A nested heading inherits a parent
-/// heading's spacing until it sets its own; a same-or-higher heading does not.
+/// The section runs until the next heading of the same or higher level.
+/// [`Self::body_size`] does not inherit: absent means the profile body size.
+/// [`Self::leading_milli`], [`Self::space_before_pt`], and [`Self::space_after_pt`]
+/// do: a nested heading keeps a parent value until it sets its own. A same-or-higher
+/// heading starts clean.
+///
+/// `leading_milli` is thousandths of the section font size (`1150` = 1.15). When it
+/// is set, that leading replaces the document ratio. The point gaps apply to
+/// paragraphs, lists, and quotes; `0` adds no gap, and an absent edge keeps the
+/// pack gap for that block (quotes and lists have no pack gap before).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct HeadingSection {
     /// Section body size in PDF points. Absent → profile body size.
@@ -135,14 +143,14 @@ pub enum PrintBlock {
         leading_milli: Option<u16>,
         /// Points before each paragraph, list, and quote in this section (THI-811).
         ///
-        /// Same scope and inheritance as [`Self::Heading::leading_milli`]. Absent →
-        /// the pack / page-setup gap for that edge.
+        /// Same scope and inheritance as [`HeadingSection::leading_milli`]. Absent →
+        /// the pack gap for that block (quotes and lists have none).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         space_before_pt: Option<u16>,
         /// Points after each paragraph, list, and quote in this section (THI-811).
         ///
-        /// Same scope and inheritance as [`Self::Heading::leading_milli`]. Absent →
-        /// the pack / page-setup gap for that edge.
+        /// Same scope and inheritance as [`HeadingSection::leading_milli`]. Absent →
+        /// the pack gap for that block. A list uses its trailer, not the paragraph gap.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         space_after_pt: Option<u16>,
     },

@@ -90,7 +90,8 @@ impl ProfileMetrics {
     /// Set body size and scale leading by the size ratio (keep factor).
     ///
     /// Used by section `Heading.body_size` and pack `[page.setup].body_pt`
-    /// when `leading_factor` is omitted.
+    /// when `leading_factor` is omitted. A section `leading_milli` replaces
+    /// this ratio for that section.
     pub fn scale_body_size(&mut self, new_body: f32) {
         if self.body_size > 0.0 {
             self.body_leading *= new_body / self.body_size;

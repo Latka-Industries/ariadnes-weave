@@ -134,8 +134,8 @@ without checking that JPEG decode still compiles.
 
 ```rust
 use ariadnes_weave::{
-    emit_pdf, emit_pdf_with, BreakHint, EmitOptions, ListItem, PrintBlock, PrintDocument,
-    PrintMeta, PrintProfileId, TextRun,
+    emit_pdf, emit_pdf_with, BreakHint, EmitOptions, HeadingSection, ListItem, PrintBlock,
+    PrintDocument, PrintMeta, PrintProfileId, TextRun,
 };
 
 // emit_pdf(&doc) == emit_pdf_with(&doc, &EmitOptions::bundled_only())
@@ -152,7 +152,11 @@ let doc = PrintDocument {
     },
     profile: PrintProfileId::print_v0(),
     blocks: vec![
-        // Or PrintBlock::heading_sized(1, …, Some(14)) for a 14 pt section body.
+        // 14 pt section, leading 1.15, 12 pt before / 8 pt after paragraphs, lists, and quotes:
+        // PrintBlock::heading_section(1, runs, BreakHint::None, None, HeadingSection {
+        //     body_size: Some(14), leading_milli: Some(1150),
+        //     space_before_pt: Some(12), space_after_pt: Some(8),
+        // })
         PrintBlock::heading(1, vec![TextRun::plain("Title")], BreakHint::None),
         PrintBlock::Paragraph {
             runs: vec![TextRun::plain("Body.")],

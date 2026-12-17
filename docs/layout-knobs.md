@@ -85,6 +85,20 @@ Category / caption size is **`size_factor` vs body**, not absolute points — pr
 
 `TextRun.size_milli_pt` (`Option<u32>`, 12000 = 12pt) overrides the active `RunLayout.font_size` for that run only. When unset, category/section knobs apply as before. Tessera maps `\size{N}{…}` into this field. Distinct from pack `[page.setup].body_pt` (document default) and `Heading.body_size` (section default).
 
+### Section leading and gaps (THI-811, 0.2.20)
+
+Optional fields on `PrintBlock::Heading`, same span as `body_size`: from this heading until the next heading of the same or higher level. Build them with `PrintBlock::heading_section` and `HeadingSection`. Old heading JSON that omits the keys is unchanged.
+
+`body_size` does not inherit. An omitted size is the profile body size. The three spacing fields do inherit: a nested heading (higher level number) keeps a parent value until it sets its own. A later heading of the same or higher outline level starts clean, so omitting the fields returns that section to the document metrics.
+
+| Field | Set | Absent |
+| --- | --- | --- |
+| `leading_milli` | Line height is `section_font_size × milli / 1000` (`1150` = 1.15). The document leading is not scaled again by the size ratio. | Keep the THI-435 ratio: document leading × (section size / document size). |
+| `space_before_pt` | Points before each paragraph, list, and quote in the section. `0` adds no gap. | Paragraphs keep `[paragraph].gap_before` (including `[page.setup].space_before`). Quotes and lists add no extra gap before. |
+| `space_after_pt` | Points after each of those blocks. `0` adds no gap. | Paragraphs and quotes keep `[paragraph].gap_after`. A top-level list keeps its trailer: 8 pt, or 2.5 pt when the profile uses dense headings (`resume@0`). |
+
+The heading line itself still uses `[heading].leading_factor` and `[heading].gap_after`. Code blocks still use `[code].leading_factor`. When `leading_milli` is set, list items use that section leading; otherwise they keep `[list].item_leading_factor` (dense profiles already use body leading). Anything else that reads section `body_leading` — callouts, tables, TOC lines — follows the section value.
+
 ## Math knobs (`defaults/math.toml`)
 
 | Section | Meaning |
@@ -200,9 +214,8 @@ Not knob-driven; IR + emit behavior:
 |---------|----------|
 | `PrintBlock::TocEntry` | Title + optional leaders + flush-right page column; `page_label: None` + `dest_id` → resolve after layout; `GoTo` when dest resolves |
 | `Heading` / `Figure` / `Table` `dest_id` | Zero-height dest markers for page resolve (TOC / LOF / LOT) |
-| `Heading.body_size` | Optional `u16` PDF points. Section body (and derived heading/quote/caption sizes) from that heading until the next same-or-higher-level heading. Absent → profile body size (**0.2.15**, THI-435) |
-| `Heading.leading_milli` | Optional line height in thousandths of the section font size (`1150` = 1.15). Set: do not also scale the document leading. Absent: keep the THI-435 size ratio. A nested heading inherits until it sets its own; a same-or-higher heading replaces it (**0.2.20**, THI-811) |
-| `Heading.space_before_pt` / `space_after_pt` | Optional points before / after each paragraph, list, and quote in the section. Absent edge keeps the pack / page-setup gap. Same scope and inheritance as `leading_milli` (**0.2.20**, THI-811) |
+| `Heading.body_size` | Optional `u16` PDF points. Section body from that heading until the next same-or-higher-level heading. Absent → profile body size (**0.2.15**, THI-435). Does not inherit |
+| `Heading.leading_milli`, `space_before_pt`, `space_after_pt` | Section line height and the gaps around paragraphs, lists, and quotes (**0.2.20**, THI-811). See [Section leading and gaps](#section-leading-and-gaps-thi-811-020) |
 | `TextRun.size_milli_pt` | Optional mid-doc size in milli-points (12000 = 12pt). Overrides category/section size for that run only (**0.2.16**, THI-713) |
 | PDF `/Outlines` | Built from headings that carry a resolvable `dest_id` (same Fit dests as TOC `GoTo`) |
 
@@ -220,7 +233,7 @@ keep the coupled profile (`print@0`, `print-letter@0`, …).
 | `margin_left` / `margin_right` / `margin_top` / `margin_bottom` | Per-side inset in PDF points. An explicit side wins over `margin`. Must be `> 0` |
 | `body_pt` | Default body size in PDF points. Must be `> 0`. If `leading_factor` is omitted, leading scales by the size ratio vs the profile body |
 | `leading_factor` | Body leading = `body_size × factor` (uses post-`body_pt` size). Must be `> 0` |
-| `space_before` / `space_after` | Paragraph gap before / after, in points. `0` is kept |
+| `space_before` / `space_after` | Paragraph gap before / after, in points. `0` is kept. A heading `space_before_pt` / `space_after_pt` replaces that edge inside its section |
 | `page_size` | Registry name: `a4`, `letter`, `widescreen-16x9` (aliases: `us-letter`, `iso-a4`, `widescreen`, `16x9`) |
 | `footer_inset` | Footer baseline in points from the bottom edge. Clamped into the bottom margin. Omitted → bundled `y_margin_factor`. Layout GUI default is 36 |
 | `page_number_format` | `hidden` (footer off), `number` (`{page}`), `number_of_total` (`{page} / {pages}`), `page_n` (`Page {page}`), `dash` (`- {page} -`) |
