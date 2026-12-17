@@ -34,6 +34,10 @@ crates.io. Local suite work can still path-dep when cutting paired releases.
   figure/table `dest_id` stamps for LOF/LOT; optional `Heading.body_size`
   (PDF points) for per-section body type from that heading through the next
   same-or-higher-level heading (absent → profile body size; THI-435);
+  optional `leading_milli` / `space_before_pt` / `space_after_pt` on that
+  same heading for section line height and paragraph, list, and quote gaps
+  (absent leading still scales with the size ratio; a nested heading inherits
+  unset spacing; THI-811, **0.2.20**);
   mid-doc `TextRun.size_milli_pt` (THI-713); pack `[page.setup]` for margins
   (uniform and per-side), `page_size`, footer inset / page-number format and
   align, `body_pt` / `leading_factor` / paragraph spacing (THI-722 / THI-763);
