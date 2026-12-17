@@ -529,7 +529,16 @@ fn paint_footnote_band(args: PaintFootnotes<'_>) {
         match item {
             LaidItem::Text(line) => {
                 if !paint_text_item(
-                    content, links, line, &mut y, footer_top, metrics, fonts, last_fill,
+                    &mut PaintOut {
+                        content,
+                        links,
+                        fonts,
+                        last_fill,
+                    },
+                    line,
+                    &mut y,
+                    footer_top,
+                    metrics,
                 ) {
                     break;
                 }
@@ -559,14 +568,16 @@ impl PageCursor<'_> {
     fn paint_item(&mut self, item: &LaidItem) -> bool {
         match item {
             LaidItem::Text(line) => paint_text_item(
-                self.content,
-                self.links,
+                &mut PaintOut {
+                    content: self.content,
+                    links: self.links,
+                    fonts: self.fonts,
+                    last_fill: &mut self.last_fill,
+                },
                 line,
                 self.y,
                 self.bottom_limit,
                 self.metrics,
-                self.fonts,
-                &mut self.last_fill,
             ),
             LaidItem::Image {
                 img_idx,
@@ -627,13 +638,15 @@ impl PageCursor<'_> {
             return false;
         }
         paint_columns(
-            self.content,
-            self.links,
+            &mut PaintOut {
+                content: self.content,
+                links: self.links,
+                fonts: self.fonts,
+                last_fill: &mut self.last_fill,
+            },
             cols,
             self.metrics.margin_left,
             *self.y,
-            self.fonts,
-            &mut self.last_fill,
             &self.knobs.page.chrome,
             self.knobs.prose.text_fill_rgb01(),
         );
@@ -647,13 +660,15 @@ impl PageCursor<'_> {
             return false;
         }
         paint_callout_band(
-            self.content,
-            self.links,
+            &mut PaintOut {
+                content: self.content,
+                links: self.links,
+                fonts: self.fonts,
+                last_fill: &mut self.last_fill,
+            },
             band,
             self.metrics.margin_left,
             *self.y,
-            self.fonts,
-            &mut self.last_fill,
             self.knobs.page.chrome.stroke_gray,
         );
         *self.y -= band.height();
@@ -706,16 +721,20 @@ impl PageCursor<'_> {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
+/// Shared paint targets: page content, link rects, fonts, and the fill cache.
+pub(super) struct PaintOut<'a> {
+    content: &'a mut Content,
+    links: &'a mut Vec<PageLink>,
+    fonts: &'a FontBag,
+    last_fill: &'a mut Option<[f32; 3]>,
+}
+
 fn paint_text_item(
-    content: &mut Content,
-    links: &mut Vec<PageLink>,
+    paint: &mut PaintOut<'_>,
     line: &LaidLine,
     y: &mut f32,
     bottom_limit: f32,
     metrics: &ProfileMetrics,
-    fonts: &FontBag,
-    last_fill: &mut Option<[f32; 3]>,
 ) -> bool {
     *y -= line.leading;
     if *y < bottom_limit {
@@ -726,10 +745,15 @@ fn paint_text_item(
     }
     let origin_x = metrics.margin_left + line.indent;
     let measure = line.measure.max(line.width());
-    paint_gutter_spans(content, fonts, line, origin_x, *y, last_fill);
-    paint_aligned_line(
-        content, links, line, origin_x, *y, measure, fonts, last_fill,
+    paint_gutter_spans(
+        paint.content,
+        paint.fonts,
+        line,
+        origin_x,
+        *y,
+        paint.last_fill,
     );
+    paint_aligned_line(paint, line, origin_x, *y, measure);
     true
 }
 
@@ -753,17 +777,19 @@ fn paint_gutter_spans(
     let x = (text_origin_x - gw - 2.0).max(0.0);
     paint_laid_spans(content, fonts, &line.gutter_spans, x, baseline_y, last_fill);
 }
-#[allow(clippy::too_many_arguments)]
 fn paint_aligned_line(
-    content: &mut Content,
-    links: &mut Vec<PageLink>,
+    paint: &mut PaintOut<'_>,
     line: &LaidLine,
     origin_x: f32,
     baseline_y: f32,
     measure: f32,
-    fonts: &FontBag,
-    last_fill: &mut Option<[f32; 3]>,
 ) {
+    let PaintOut {
+        content,
+        links,
+        fonts,
+        last_fill,
+    } = paint;
     match line.text_align {
         TextAlign::Justify => {
             paint_justified_spans(
@@ -918,15 +944,11 @@ fn paint_page_chrome_band<B: PageChromeBand + ?Sized>(
 }
 
 /// Paint side-by-side columns; `top_y` is the top edge in PDF space.
-#[allow(clippy::too_many_arguments)]
 pub(super) fn paint_columns(
-    content: &mut Content,
-    links: &mut Vec<PageLink>,
+    paint: &mut PaintOut<'_>,
     cols: &LaidColumns,
     origin_x: f32,
     top_y: f32,
-    fonts: &FontBag,
-    last_fill: &mut Option<[f32; 3]>,
     chrome: &PageChromeKnobs,
     text_fill: [f32; 3],
 ) {
@@ -946,38 +968,35 @@ pub(super) fn paint_columns(
                     } else {
                         col_w
                     };
-                    paint_gutter_spans(content, fonts, line, x + line.indent, text_y, last_fill);
-                    paint_aligned_line(
-                        content,
-                        links,
+                    paint_gutter_spans(
+                        paint.content,
+                        paint.fonts,
                         line,
                         x + line.indent,
                         text_y,
-                        measure,
-                        fonts,
-                        last_fill,
+                        paint.last_fill,
                     );
+                    paint_aligned_line(paint, line, x + line.indent, text_y, measure);
                 }
                 LaidItem::Callout(band) => {
-                    paint_callout_band(
-                        content,
-                        links,
-                        band,
-                        x,
-                        text_y,
-                        fonts,
-                        last_fill,
-                        chrome.stroke_gray,
-                    );
+                    paint_callout_band(paint, band, x, text_y, chrome.stroke_gray);
                     text_y -= band.height();
                 }
                 LaidItem::Table(table) => {
-                    paint_table(content, links, table, x, text_y, fonts, last_fill);
+                    paint_table(
+                        paint.content,
+                        paint.links,
+                        table,
+                        x,
+                        text_y,
+                        paint.fonts,
+                        paint.last_fill,
+                    );
                     text_y -= table.height();
                 }
                 LaidItem::Math(math) => {
-                    apply_fill_rgb(content, last_fill, text_fill);
-                    paint_math(content, math, x, text_y, col_w, fonts, chrome);
+                    apply_fill_rgb(paint.content, paint.last_fill, text_fill);
+                    paint_math(paint.content, math, x, text_y, col_w, paint.fonts, chrome);
                     text_y -= math.height + math.gap_after;
                 }
                 other => {
@@ -990,28 +1009,24 @@ pub(super) fn paint_columns(
 }
 
 /// Paint a titled band; `content_left` is indent 0 (page margin or column origin).
-#[allow(clippy::too_many_arguments)]
 fn paint_callout_band(
-    content: &mut Content,
-    links: &mut Vec<PageLink>,
+    paint: &mut PaintOut<'_>,
     band: &LaidCallout,
     content_left: f32,
     top_y: f32,
-    fonts: &FontBag,
-    last_fill: &mut Option<[f32; 3]>,
     stroke_gray: f32,
 ) {
     let origin_x = content_left + band.indent;
     let bot_y = top_y - band.body_height();
     if band.rule_thickness > 0.0 {
-        content.save_state();
-        content.set_stroke_gray(stroke_gray);
-        content.set_line_width(band.rule_thickness);
+        paint.content.save_state();
+        paint.content.set_stroke_gray(stroke_gray);
+        paint.content.set_line_width(band.rule_thickness);
         let x = origin_x + band.rule_thickness / 2.0;
-        content.move_to(x, top_y);
-        content.line_to(x, bot_y);
-        content.stroke();
-        content.restore_state();
+        paint.content.move_to(x, top_y);
+        paint.content.line_to(x, bot_y);
+        paint.content.stroke();
+        paint.content.restore_state();
     }
     let mut y = top_y;
     for line in &band.lines {
@@ -1020,9 +1035,9 @@ fn paint_callout_band(
             continue;
         }
         let text_x = content_left + line.indent;
-        paint_gutter_spans(content, fonts, line, text_x, y, last_fill);
+        paint_gutter_spans(paint.content, paint.fonts, line, text_x, y, paint.last_fill);
         let measure = line.measure.max(line.width());
-        paint_aligned_line(content, links, line, text_x, y, measure, fonts, last_fill);
+        paint_aligned_line(paint, line, text_x, y, measure);
     }
 }
 
