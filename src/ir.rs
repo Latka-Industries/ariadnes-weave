@@ -90,6 +90,22 @@ impl PrintProfileId {
     }
 }
 
+/// Optional metrics a heading applies to the following section (THI-435 / THI-811).
+///
+/// Absent fields keep the document default. A nested heading inherits a parent
+/// heading's spacing until it sets its own; a same-or-higher heading does not.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct HeadingSection {
+    /// Section body size in PDF points. Absent → profile body size.
+    pub body_size: Option<u16>,
+    /// Line height in thousandths of the section font size. `1150` is 1.15.
+    pub leading_milli: Option<u16>,
+    /// Points before each paragraph, list, and quote in the section.
+    pub space_before_pt: Option<u16>,
+    /// Points after each paragraph, list, and quote in the section.
+    pub space_after_pt: Option<u16>,
+}
+
 /// A pagination-ready block in reading order.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -109,6 +125,26 @@ pub enum PrintBlock {
         /// the next heading of the same or higher level; absent → profile body size.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         body_size: Option<u16>,
+        /// Section line height in thousandths of the section font size (THI-811).
+        ///
+        /// `1150` is 1.15. Applies from this heading through the next heading of the
+        /// same or higher level. A nested heading inherits this until it sets its own.
+        /// Absent on a top-level heading → scale the document leading by the section
+        /// size ratio (THI-435).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        leading_milli: Option<u16>,
+        /// Points before each paragraph, list, and quote in this section (THI-811).
+        ///
+        /// Same scope and inheritance as [`Self::Heading::leading_milli`]. Absent →
+        /// the pack / page-setup gap for that edge.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        space_before_pt: Option<u16>,
+        /// Points after each paragraph, list, and quote in this section (THI-811).
+        ///
+        /// Same scope and inheritance as [`Self::Heading::leading_milli`]. Absent →
+        /// the pack / page-setup gap for that edge.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        space_after_pt: Option<u16>,
     },
     /// Body paragraph.
     Paragraph {
@@ -474,12 +510,39 @@ impl PrintBlock {
         break_before: BreakHint,
         body_size: Option<u16>,
     ) -> Self {
+        Self::heading_section(
+            level,
+            runs,
+            break_before,
+            None,
+            HeadingSection {
+                body_size,
+                ..HeadingSection::default()
+            },
+        )
+    }
+
+    /// Heading with destination, body size, and optional leading / paragraph gaps (THI-811).
+    ///
+    /// [`HeadingSection`] fields that are `None` leave that value to the document, or
+    /// to a parent heading when this one is nested.
+    #[must_use]
+    pub fn heading_section(
+        level: u8,
+        runs: Vec<TextRun>,
+        break_before: BreakHint,
+        dest_id: Option<String>,
+        section: HeadingSection,
+    ) -> Self {
         Self::Heading {
             level,
             runs,
             break_before,
-            dest_id: None,
-            body_size,
+            dest_id,
+            body_size: section.body_size,
+            leading_milli: section.leading_milli,
+            space_before_pt: section.space_before_pt,
+            space_after_pt: section.space_after_pt,
         }
     }
 
@@ -503,13 +566,16 @@ impl PrintBlock {
         dest_id: impl Into<String>,
         body_size: Option<u16>,
     ) -> Self {
-        Self::Heading {
+        Self::heading_section(
             level,
             runs,
             break_before,
-            dest_id: Some(dest_id.into()),
-            body_size,
-        }
+            Some(dest_id.into()),
+            HeadingSection {
+                body_size,
+                ..HeadingSection::default()
+            },
+        )
     }
 
     /// Table without an internal destination.

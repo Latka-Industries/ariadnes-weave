@@ -23,6 +23,9 @@ fn h1(text: &str) -> PrintBlock {
         break_before: BreakHint::None,
         dest_id: None,
         body_size: None,
+        leading_milli: None,
+        space_before_pt: None,
+        space_after_pt: None,
     }
 }
 
@@ -33,6 +36,9 @@ fn h2(text: &str) -> PrintBlock {
         break_before: BreakHint::None,
         dest_id: None,
         body_size: None,
+        leading_milli: None,
+        space_before_pt: None,
+        space_after_pt: None,
     }
 }
 

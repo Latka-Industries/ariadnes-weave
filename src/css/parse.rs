@@ -309,12 +309,10 @@ impl Parser<'_> {
     }
 
     fn here(&self) -> (usize, usize) {
-        self.tokens
-            .get(self.index).map_or_else(|| {
-                self.tokens
-                    .last()
-                    .map_or((1, 1), |t| (t.line, t.column))
-            }, |t| (t.line, t.column))
+        self.tokens.get(self.index).map_or_else(
+            || self.tokens.last().map_or((1, 1), |t| (t.line, t.column)),
+            |t| (t.line, t.column),
+        )
     }
 }
 

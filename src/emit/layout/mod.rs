@@ -52,7 +52,7 @@ pub(super) fn collect_layout(
     let mut images: Vec<PreparedImage> = Vec::new();
     let mut glyph_sets: GlyphSets = std::collections::BTreeMap::new();
     let mut notes = NoteBook::collect(doc);
-    let mut section_stack: Vec<(u8, f32)> = Vec::new();
+    let mut section_stack: Vec<SectionFrame> = Vec::new();
 
     for block in &doc.blocks {
         layout_block(
@@ -175,7 +175,7 @@ fn dump_endnotes(
         blocks
     };
     let mut unused = NoteBook::default();
-    let mut section_stack: Vec<(u8, f32)> = Vec::new();
+    let mut section_stack: Vec<SectionFrame> = Vec::new();
     for block in &extra {
         layout_block(
             block,
@@ -255,25 +255,40 @@ fn resolved_quote_align(
         .unwrap_or(TextAlign::Left)
 }
 
-/// Active section body size, or document profile default when no heading opened a section.
-fn current_section_body(section_stack: &[(u8, f32)], doc_metrics: &ProfileMetrics) -> f32 {
-    section_stack
-        .last()
-        .map_or(doc_metrics.body_size, |(_, body)| *body)
+/// Heading-scoped body size and spacing (THI-435 / THI-811).
+///
+/// A later heading of the same or higher level replaces the frame. A nested
+/// heading inherits unset spacing fields from the parent frame.
+#[derive(Clone, Copy)]
+pub(super) struct SectionFrame {
+    level: u8,
+    body_size: f32,
+    leading_milli: Option<u16>,
+    space_before_pt: Option<u16>,
+    space_after_pt: Option<u16>,
 }
 
-/// Clone layout metrics with section-scaled body size and leading (THI-435).
+/// Active section, if a heading has opened one.
+fn current_section(section_stack: &[SectionFrame]) -> Option<SectionFrame> {
+    section_stack.last().copied()
+}
+
+/// Clone layout metrics with section body size and leading (THI-435 / THI-811).
 ///
-/// Leading is scaled from the **document** profile ratio (not the already-scaled
-/// layout metrics), matching pre-0.2.16 behavior when `[page.setup]` is unset.
+/// When `leading_milli` is set, leading is `section_font_size * milli / 1000`
+/// and the document ratio is not applied again. Otherwise leading is scaled
+/// from the **document** profile ratio (not the already-scaled layout metrics).
 fn effective_section_metrics(
     layout_metrics: &ProfileMetrics,
     doc_metrics: &ProfileMetrics,
-    section_body: f32,
+    section: Option<SectionFrame>,
 ) -> ProfileMetrics {
     let mut m = *layout_metrics;
+    let section_body = section.map_or(doc_metrics.body_size, |frame| frame.body_size);
     m.body_size = section_body;
-    if doc_metrics.body_size > 0.0 {
+    if let Some(milli) = section.and_then(|frame| frame.leading_milli) {
+        m.body_leading = section_body * f32::from(milli) / 1000.0;
+    } else if doc_metrics.body_size > 0.0 {
         m.body_leading = doc_metrics.body_leading * (section_body / doc_metrics.body_size);
     }
     m
@@ -282,18 +297,33 @@ fn effective_section_metrics(
 fn push_heading_section(
     level: u8,
     body_size: Option<u16>,
-    section_stack: &mut Vec<(u8, f32)>,
+    leading_milli: Option<u16>,
+    space_before_pt: Option<u16>,
+    space_after_pt: Option<u16>,
+    section_stack: &mut Vec<SectionFrame>,
     doc_metrics: &ProfileMetrics,
-) -> f32 {
+) -> SectionFrame {
     while section_stack
         .last()
-        .is_some_and(|(stack_level, _)| *stack_level >= level)
+        .is_some_and(|frame| frame.level >= level)
     {
         section_stack.pop();
     }
-    let body = body_size.map_or(doc_metrics.body_size, f32::from);
-    section_stack.push((level, body));
-    body
+    let parent = section_stack.last().copied();
+    let frame = SectionFrame {
+        level,
+        body_size: body_size.map_or(doc_metrics.body_size, f32::from),
+        leading_milli: leading_milli.or_else(|| parent.and_then(|frame| frame.leading_milli)),
+        space_before_pt: space_before_pt.or_else(|| parent.and_then(|frame| frame.space_before_pt)),
+        space_after_pt: space_after_pt.or_else(|| parent.and_then(|frame| frame.space_after_pt)),
+    };
+    section_stack.push(frame);
+    frame
+}
+
+/// Point gap for one edge: an explicit section value, otherwise the pack default.
+fn section_gap(section_pt: Option<u16>, pack: f32) -> f32 {
+    section_pt.map_or(pack, f32::from)
 }
 
 /// Shared state for one layout walk over print blocks.
@@ -307,7 +337,7 @@ struct LayoutWalk<'a> {
     glyph_sets: &'a mut GlyphSets,
     notes: &'a mut NoteBook,
     inherit_align: Option<TextAlign>,
-    section_stack: &'a mut Vec<(u8, f32)>,
+    section_stack: &'a mut Vec<SectionFrame>,
 }
 
 fn layout_block(block: &PrintBlock, walk: &mut LayoutWalk<'_>) -> Result<(), WeaveError> {
@@ -324,11 +354,24 @@ fn layout_block(block: &PrintBlock, walk: &mut LayoutWalk<'_>) -> Result<(), Wea
             break_before,
             dest_id,
             body_size,
+            leading_milli,
+            space_before_pt,
+            space_after_pt,
         } => {
-            let section_body =
-                push_heading_section(*level, *body_size, walk.section_stack, walk.doc_metrics);
-            let metrics =
-                effective_section_metrics(walk.layout_metrics, walk.doc_metrics, section_body);
+            push_heading_section(
+                *level,
+                *body_size,
+                *leading_milli,
+                *space_before_pt,
+                *space_after_pt,
+                walk.section_stack,
+                walk.doc_metrics,
+            );
+            let metrics = effective_section_metrics(
+                walk.layout_metrics,
+                walk.doc_metrics,
+                current_section(walk.section_stack),
+            );
             let mut ctx = layout_ctx(
                 &metrics,
                 walk.fonts,
@@ -355,7 +398,7 @@ fn layout_block(block: &PrintBlock, walk: &mut LayoutWalk<'_>) -> Result<(), Wea
             let metrics = effective_section_metrics(
                 walk.layout_metrics,
                 walk.doc_metrics,
-                current_section_body(walk.section_stack, walk.doc_metrics),
+                current_section(walk.section_stack),
             );
             PushTocEntryArgs {
                 title,
@@ -377,18 +420,15 @@ fn layout_block(block: &PrintBlock, walk: &mut LayoutWalk<'_>) -> Result<(), Wea
         | PrintBlock::Callout { .. }
         | PrintBlock::Code { .. }
         | PrintBlock::List { .. } => {
-            let metrics = effective_section_metrics(
-                walk.layout_metrics,
-                walk.doc_metrics,
-                current_section_body(walk.section_stack, walk.doc_metrics),
-            );
-            layout_flow_block(block, &metrics, walk)?
+            let section = current_section(walk.section_stack);
+            let metrics = effective_section_metrics(walk.layout_metrics, walk.doc_metrics, section);
+            layout_flow_block(block, &metrics, section, walk)?
         }
         other => {
             let metrics = effective_section_metrics(
                 walk.layout_metrics,
                 walk.doc_metrics,
-                current_section_body(walk.section_stack, walk.doc_metrics),
+                current_section(walk.section_stack),
             );
             layout_structure_block(other, &metrics, walk)?
         }
@@ -399,6 +439,7 @@ fn layout_block(block: &PrintBlock, walk: &mut LayoutWalk<'_>) -> Result<(), Wea
 fn layout_flow_block(
     block: &PrintBlock,
     metrics: &ProfileMetrics,
+    section: Option<SectionFrame>,
     walk: &mut LayoutWalk<'_>,
 ) -> Result<(), WeaveError> {
     let fonts = walk.fonts;
@@ -415,25 +456,37 @@ fn layout_flow_block(
             text_align,
         } => {
             let seg = segments.last_mut().expect("segment");
-            let gap_before = knobs.prose.paragraph.gap_before;
+            let gap_before = section_gap(
+                section.and_then(|frame| frame.space_before_pt),
+                knobs.prose.paragraph.gap_before,
+            );
             if gap_before > 0.0 {
                 seg.1.push(LaidItem::Text(LaidLine::gap(gap_before)));
             }
             let band = knobs.prose.indent.pts(*indent) + knobs.prose.paragraph.pad_start;
             let align = resolved_prose_align(*text_align, inherit_align, knobs);
-            push_styled_runs(
-                &mut seg.1,
+            let mut layout = body_layout(metrics, knobs, band, PaintCategory::Text, align);
+            layout.gap_after = section_gap(
+                section.and_then(|frame| frame.space_after_pt),
+                knobs.prose.paragraph.gap_after,
+            );
+            push_styled_runs(&mut seg.1, runs, &mut ctx, layout)
+        }
+        PrintBlock::Quote { runs, text_align } => {
+            let gap_before = section_gap(section.and_then(|frame| frame.space_before_pt), 0.0);
+            let gap_after = section_gap(
+                section.and_then(|frame| frame.space_after_pt),
+                knobs.prose.paragraph.gap_after,
+            );
+            layout_quote(
                 runs,
+                resolved_quote_align(*text_align, inherit_align, knobs),
+                gap_before,
+                gap_after,
                 &mut ctx,
-                body_layout(metrics, knobs, band, PaintCategory::Text, align),
+                segments,
             )
         }
-        PrintBlock::Quote { runs, text_align } => layout_quote(
-            runs,
-            resolved_quote_align(*text_align, inherit_align, knobs),
-            &mut ctx,
-            segments,
-        ),
         PrintBlock::Callout {
             title,
             body,
@@ -447,8 +500,27 @@ fn layout_flow_block(
             text_align,
         } => {
             let seg = segments.last_mut().expect("segment");
+            let gap_before = section_gap(section.and_then(|frame| frame.space_before_pt), 0.0);
+            if gap_before > 0.0 {
+                seg.1.push(LaidItem::Text(LaidLine::gap(gap_before)));
+            }
+            let pack_after = if metrics.dense_headings { 2.5 } else { 8.0 };
+            let gap_after = section_gap(section.and_then(|frame| frame.space_after_pt), pack_after);
+            let list_leading = section
+                .and_then(|frame| frame.leading_milli)
+                .map(|_| metrics.body_leading);
             let align = resolved_prose_align(*text_align, inherit_align, knobs);
-            push_list_lines(&mut seg.1, *ordered, items, *indent, 0, align, &mut ctx)
+            push_list_lines(
+                &mut seg.1,
+                *ordered,
+                items,
+                *indent,
+                0,
+                align,
+                gap_after,
+                list_leading,
+                &mut ctx,
+            )
         }
         _ => unreachable!("non-flow block in layout_flow_block"),
     }
@@ -625,7 +697,10 @@ fn block_name(block: &PrintBlock) -> &'static str {
 mod section_body_tests {
     use super::collect_layout;
     use crate::font::FontBag;
-    use crate::ir::{BreakHint, PrintBlock, PrintDocument, PrintMeta, PrintProfileId, TextRun};
+    use crate::ir::{
+        BreakHint, HeadingSection, ListItem, PrintBlock, PrintDocument, PrintMeta, PrintProfileId,
+        TextRun,
+    };
     use crate::knobs::LayoutKnobs;
     use crate::options::EmitOptions;
     use crate::profile;
@@ -699,5 +774,252 @@ mod section_body_tests {
             metrics.body_size, 14.0,
             "test needs a profile default distinct from 14pt"
         );
+    }
+
+    struct Probe {
+        gap: bool,
+        leading: f32,
+        font: Option<f32>,
+    }
+
+    fn probes(segments: &[LayoutSegment]) -> Vec<Probe> {
+        let mut out = Vec::new();
+        for (_, items) in segments {
+            for item in items {
+                let LaidItem::Text(line) = item else {
+                    continue;
+                };
+                out.push(Probe {
+                    gap: line.is_gap(),
+                    leading: line.leading,
+                    font: line.spans.first().map(|span| span.font_size),
+                });
+            }
+        }
+        out
+    }
+
+    /// Body lines at `font`: immediate previous gap, line leading, immediate following gap.
+    fn body_edges(lines: &[Probe], font: f32) -> Vec<(f32, f32, f32)> {
+        let mut edges = Vec::new();
+        for (i, line) in lines.iter().enumerate() {
+            if line.gap {
+                continue;
+            }
+            let Some(size) = line.font else {
+                continue;
+            };
+            if (size - font).abs() > 0.05 {
+                continue;
+            }
+            let before = i
+                .checked_sub(1)
+                .and_then(|prev| lines.get(prev))
+                .filter(|prev| prev.gap)
+                .map_or(0.0, |prev| prev.leading);
+            let after = lines
+                .get(i + 1)
+                .filter(|next| next.gap)
+                .map_or(0.0, |next| next.leading);
+            edges.push((before, line.leading, after));
+        }
+        edges
+    }
+
+    fn lay(blocks: Vec<PrintBlock>) -> (Vec<LayoutSegment>, crate::profile::ProfileMetrics) {
+        let doc = PrintDocument {
+            meta: PrintMeta {
+                title: "Sections".into(),
+                doc_kind: "note".into(),
+                language: None,
+                source_doc_id: None,
+            },
+            profile: PrintProfileId::print_v0(),
+            blocks,
+        };
+        let metrics = profile::resolve_metrics(&doc.profile).expect("metrics");
+        let fonts: FontBag = build_font_bag(&doc, &EmitOptions::bundled_only()).expect("fonts");
+        let (segments, _, _, _) =
+            collect_layout(&doc, &metrics, &fonts, &LayoutKnobs::bundled()).expect("layout");
+        (segments, metrics)
+    }
+
+    fn heading(
+        level: u8,
+        title: &str,
+        body_size: Option<u16>,
+        leading_milli: Option<u16>,
+        space_before_pt: Option<u16>,
+        space_after_pt: Option<u16>,
+    ) -> PrintBlock {
+        PrintBlock::heading_section(
+            level,
+            vec![TextRun::plain(title)],
+            BreakHint::None,
+            None,
+            HeadingSection {
+                body_size,
+                leading_milli,
+                space_before_pt,
+                space_after_pt,
+            },
+        )
+    }
+
+    fn bullet(text: &str) -> PrintBlock {
+        PrintBlock::List {
+            ordered: false,
+            items: vec![ListItem {
+                runs: vec![TextRun::plain(text)],
+                children: Vec::new(),
+            }],
+            indent: 0,
+            text_align: None,
+        }
+    }
+
+    fn assert_close(actual: f32, expected: f32, what: &str) {
+        assert!(
+            (actual - expected).abs() < 0.05,
+            "{what}: expected {expected}, got {actual}"
+        );
+    }
+
+    /// THI-811: two sections lay out with different leading and paragraph gaps.
+    #[test]
+    fn heading_section_spacing_differs_by_section() {
+        let (segments, metrics) = lay(vec![
+            heading(1, "Open", None, Some(1600), Some(12), Some(4)),
+            PrintBlock::paragraph(vec![TextRun::plain("Open para.")]),
+            PrintBlock::quote(vec![TextRun::plain("Open quote.")]),
+            bullet("Open item"),
+            heading(1, "Tight", None, Some(1000), Some(0), Some(20)),
+            PrintBlock::paragraph(vec![TextRun::plain("Tight para.")]),
+            PrintBlock::quote(vec![TextRun::plain("Tight quote.")]),
+            bullet("Tight item"),
+        ]);
+        let edges = body_edges(&probes(&segments), metrics.body_size);
+        assert_eq!(edges.len(), 6, "para, quote, and list in each section");
+        let open_leading = metrics.body_size * 1.6;
+        let tight_leading = metrics.body_size * 1.0;
+        for (before, leading, after) in &edges[..3] {
+            assert_close(*before, 12.0, "open space before");
+            assert_close(*leading, open_leading, "open leading");
+            assert_close(*after, 4.0, "open space after");
+        }
+        // No extra before-gap: the first tight block sits on the heading's own gap.
+        assert_close(edges[3].0, 8.0, "tight paragraph keeps heading gap");
+        assert_close(edges[3].1, tight_leading, "tight paragraph leading");
+        assert_close(edges[3].2, 20.0, "tight paragraph space after");
+        for (before, leading, after) in &edges[4..] {
+            assert_close(*before, 20.0, "tight block uses previous space after");
+            assert_close(*leading, tight_leading, "tight leading");
+            assert_close(*after, 20.0, "tight space after");
+        }
+        assert!(
+            (open_leading - metrics.body_leading).abs() > 0.5,
+            "section leading must not fall back to the document ratio"
+        );
+    }
+
+    /// THI-811: `size=` alone still scales leading by the document ratio (THI-435).
+    #[test]
+    fn size_only_heading_scales_leading_by_document_ratio() {
+        let (segments, metrics) = lay(vec![
+            heading(1, "Large", Some(14), None, None, None),
+            PrintBlock::paragraph(vec![TextRun::plain("Large body.")]),
+            heading(1, "Small", Some(9), None, None, None),
+            PrintBlock::paragraph(vec![TextRun::plain("Small body.")]),
+        ]);
+        let lines = probes(&segments);
+        let large = body_edges(&lines, 14.0);
+        let small = body_edges(&lines, 9.0);
+        assert_eq!(large.len(), 1);
+        assert_eq!(small.len(), 1);
+        let ratio = |size: f32| metrics.body_leading * (size / metrics.body_size);
+        assert_close(large[0].1, ratio(14.0), "14pt leading");
+        assert_close(small[0].1, ratio(9.0), "9pt leading");
+        assert_close(large[0].2, 10.0, "pack space after");
+        assert_close(small[0].2, 10.0, "pack space after");
+    }
+
+    /// A same-level heading replaces spacing. Omitted fields return to document metrics.
+    #[test]
+    fn same_level_heading_replaces_section_spacing() {
+        let (segments, metrics) = lay(vec![
+            heading(1, "Set", None, Some(1600), Some(12), Some(4)),
+            PrintBlock::paragraph(vec![TextRun::plain("Set body.")]),
+            heading(1, "Clear", None, None, None, None),
+            PrintBlock::paragraph(vec![TextRun::plain("Clear body.")]),
+            heading(1, "Before only", None, None, Some(3), None),
+            PrintBlock::paragraph(vec![TextRun::plain("Before only.")]),
+        ]);
+        let edges = body_edges(&probes(&segments), metrics.body_size);
+        assert_eq!(edges.len(), 3);
+        assert_close(edges[0].1, metrics.body_size * 1.6, "set leading");
+        assert_close(edges[0].0, 12.0, "set space before");
+        assert_close(edges[0].2, 4.0, "set space after");
+        assert_close(edges[1].1, metrics.body_leading, "cleared leading");
+        assert_close(edges[1].0, 8.0, "cleared space before");
+        assert_close(edges[1].2, 10.0, "cleared space after");
+        assert_close(
+            edges[2].1,
+            metrics.body_leading,
+            "sibling does not inherit leading",
+        );
+        assert_close(edges[2].0, 3.0, "sibling space before");
+        assert_close(edges[2].2, 10.0, "sibling space after stays pack");
+    }
+
+    /// A nested heading inherits unset spacing and can override one edge.
+    #[test]
+    fn nested_heading_inherits_spacing_until_override() {
+        let (segments, metrics) = lay(vec![
+            heading(1, "Parent", None, Some(1600), Some(12), Some(6)),
+            heading(2, "Child", None, None, None, None),
+            PrintBlock::paragraph(vec![TextRun::plain("Inherited.")]),
+            heading(2, "Tweak", None, None, Some(2), None),
+            PrintBlock::paragraph(vec![TextRun::plain("Tweaked.")]),
+        ]);
+        let edges = body_edges(&probes(&segments), metrics.body_size);
+        assert_eq!(edges.len(), 2);
+        let leading = metrics.body_size * 1.6;
+        assert_close(edges[0].0, 12.0, "inherited space before");
+        assert_close(edges[0].1, leading, "inherited leading");
+        assert_close(edges[0].2, 6.0, "inherited space after");
+        assert_close(edges[1].0, 2.0, "overridden space before");
+        assert_close(edges[1].1, leading, "leading still inherited");
+        assert_close(edges[1].2, 6.0, "space after still inherited");
+    }
+
+    #[test]
+    fn heading_spacing_fields_round_trip_and_stay_optional() {
+        let spaced = PrintBlock::heading_section(
+            1,
+            vec![TextRun::plain("Hi")],
+            BreakHint::None,
+            Some("h1".into()),
+            HeadingSection {
+                body_size: Some(14),
+                leading_milli: Some(1150),
+                space_before_pt: Some(12),
+                space_after_pt: None,
+            },
+        );
+        let value = serde_json::to_value(&spaced).expect("serialize");
+        assert_eq!(value["leading_milli"], 1150);
+        assert_eq!(value["space_before_pt"], 12);
+        assert!(value.get("space_after_pt").is_none());
+        let parsed: PrintBlock = serde_json::from_value(value).expect("parse");
+        assert_eq!(parsed, spaced);
+
+        let sized =
+            PrintBlock::heading_sized(1, vec![TextRun::plain("Hi")], BreakHint::None, Some(14));
+        let old = serde_json::to_value(&sized).expect("serialize");
+        assert!(old.get("leading_milli").is_none());
+        assert!(old.get("space_before_pt").is_none());
+        assert!(old.get("space_after_pt").is_none());
+        let parsed: PrintBlock = serde_json::from_value(old).expect("parse");
+        assert_eq!(parsed, sized);
     }
 }

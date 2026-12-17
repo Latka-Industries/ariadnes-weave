@@ -26,7 +26,7 @@ pub(super) struct LayoutColumnsArgs<'a> {
     pub images: &'a mut Vec<PreparedImage>,
     pub glyph_sets: &'a mut GlyphSets,
     pub notes: &'a mut NoteBook,
-    pub section_stack: &'a mut Vec<(u8, f32)>,
+    pub section_stack: &'a mut Vec<super::SectionFrame>,
 }
 
 /// True when a child must span full measure (flush column band first).

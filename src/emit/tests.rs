@@ -45,6 +45,9 @@ fn hello_doc() -> PrintDocument {
                 break_before: BreakHint::None,
                 dest_id: None,
                 body_size: None,
+                leading_milli: None,
+                space_before_pt: None,
+                space_after_pt: None,
             },
             PrintBlock::Paragraph {
                 runs: vec![TextRun::plain(
@@ -468,6 +471,9 @@ fn category_heading_font_pin_without_run_face() {
             break_before: BreakHint::None,
             dest_id: None,
             body_size: None,
+            leading_milli: None,
+            space_before_pt: None,
+            space_after_pt: None,
         }],
     };
     let bytes = emit_pdf_with(&doc, &opts).expect("emit category heading font");
@@ -502,6 +508,9 @@ fn explicit_run_face_wins_over_category_font() {
             break_before: BreakHint::None,
             dest_id: None,
             body_size: None,
+            leading_milli: None,
+            space_before_pt: None,
+            space_after_pt: None,
         }],
     };
     let category_only = {
@@ -527,6 +536,9 @@ fn explicit_run_face_wins_over_category_font() {
                 break_before: BreakHint::None,
                 dest_id: None,
                 body_size: None,
+                leading_milli: None,
+                space_before_pt: None,
+                space_after_pt: None,
             }],
         };
         emit_pdf_with(&doc, &opts).expect("category only")
@@ -1096,6 +1108,9 @@ fn heading_color_knob_overrides_text_color() {
                 break_before: BreakHint::None,
                 dest_id: None,
                 body_size: None,
+                leading_milli: None,
+                space_before_pt: None,
+                space_after_pt: None,
             },
             PrintBlock::Paragraph {
                 runs: vec![TextRun::plain("Body text.")],
@@ -1808,6 +1823,9 @@ fn figure_png_embeds_xobject() {
                 break_before: BreakHint::None,
                 dest_id: None,
                 body_size: None,
+                leading_milli: None,
+                space_before_pt: None,
+                space_after_pt: None,
             },
             figure_with_caption("A tiny PNG.", FigurePlacement::Flow),
         ],

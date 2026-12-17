@@ -22,6 +22,9 @@ fn hello_doc() -> PrintDocument {
                 break_before: BreakHint::None,
                 dest_id: None,
                 body_size: None,
+                leading_milli: None,
+                space_before_pt: None,
+                space_after_pt: None,
             },
             PrintBlock::Paragraph {
                 runs: vec![TextRun::plain(
@@ -50,6 +53,9 @@ fn quadratic_formula_doc() -> PrintDocument {
                 break_before: BreakHint::None,
                 dest_id: None,
                 body_size: None,
+                leading_milli: None,
+                space_before_pt: None,
+                space_after_pt: None,
             },
             PrintBlock::Math {
                 display: true,
@@ -76,6 +82,9 @@ fn sum_limits_doc() -> PrintDocument {
                 break_before: BreakHint::None,
                 dest_id: None,
                 body_size: None,
+                leading_milli: None,
+                space_before_pt: None,
+                space_after_pt: None,
             },
             PrintBlock::Math {
                 display: true,
@@ -146,6 +155,9 @@ fn manuscript_two_chapters() -> PrintDocument {
                 break_before: BreakHint::None,
                 dest_id: None,
                 body_size: None,
+                leading_milli: None,
+                space_before_pt: None,
+                space_after_pt: None,
             },
             PrintBlock::Paragraph {
                 runs: vec![TextRun::plain("Body of chapter one.")],
@@ -158,6 +170,9 @@ fn manuscript_two_chapters() -> PrintDocument {
                 break_before: BreakHint::None,
                 dest_id: None,
                 body_size: None,
+                leading_milli: None,
+                space_before_pt: None,
+                space_after_pt: None,
             },
             PrintBlock::Paragraph {
                 runs: vec![TextRun::plain("Body of chapter two.")],
