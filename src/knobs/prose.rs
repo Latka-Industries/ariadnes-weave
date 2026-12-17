@@ -116,20 +116,28 @@ pub struct ProseParagraphKnobs {
     /// Gap before a body paragraph (points). Bundled `0` (only `gap_after`).
     ///
     /// Set from `[page.setup].space_before` or CSS `p { margin-top }`.
-    #[serde(default, skip_serializing_if = "is_zero_pt")]
+    #[serde(default, skip_serializing_if = "SkipIfZero::is_zero")]
     pub gap_before: f32,
     /// Extra start inset for body paragraphs (points), on top of band indent.
     ///
     /// Set from CSS `p { margin-left }`. Bundled `0`.
-    #[serde(default, skip_serializing_if = "is_zero_pt")]
+    #[serde(default, skip_serializing_if = "SkipIfZero::is_zero")]
     pub pad_start: f32,
     /// Body paragraph in-band text alignment (bundled `left`).
     #[serde(default = "default_paragraph_text_align")]
     pub text_align: TextAlign,
 }
 
-fn is_zero_pt(value: &f32) -> bool {
-    *value == 0.0
+/// Serde `skip_serializing_if` for a `0` point gap. A trait method keeps the
+/// `&f32` receiver that serde requires without a by-ref pedantic warning.
+trait SkipIfZero {
+    fn is_zero(&self) -> bool;
+}
+
+impl SkipIfZero for f32 {
+    fn is_zero(&self) -> bool {
+        *self == 0.0
+    }
 }
 
 fn default_paragraph_text_align() -> TextAlign {

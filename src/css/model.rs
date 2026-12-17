@@ -167,9 +167,10 @@ impl CssElement {
         match self {
             Self::Body => true,
             Self::Paragraph => side != Side::Right,
-            Self::H1 | Self::H2 | Self::H3 | Self::H4 | Self::H5 | Self::H6 => side == Side::Bottom,
+            Self::H1 | Self::H2 | Self::H3 | Self::H4 | Self::H5 | Self::H6 | Self::Table => {
+                side == Side::Bottom
+            }
             Self::Blockquote => side == Side::Left,
-            Self::Table => side == Side::Bottom,
             Self::Code => false,
         }
     }

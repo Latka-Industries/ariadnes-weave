@@ -26,8 +26,8 @@ use columns::{LayoutColumnsArgs, layout_columns};
 use figure::PushFigureArgs;
 use ops::layout_layout_ops;
 use prose::{
-    TocEntryParts, layout_callout, layout_code, layout_heading, layout_quote, push_list_lines,
-    push_row, push_toc_entry,
+    ListFlow, TocEntryParts, layout_callout, layout_code, layout_heading, layout_quote,
+    push_list_lines, push_row, push_toc_entry,
 };
 use runs::{body_layout, layout_ctx, push_styled_runs};
 use slide::layout_slide;
@@ -413,7 +413,7 @@ fn layout_block(block: &PrintBlock, walk: &mut LayoutWalk<'_>) -> Result<(), Wea
                 glyph_sets: walk.glyph_sets,
                 notes: walk.notes,
             }
-            .run()?
+            .run()?;
         }
         PrintBlock::Paragraph { .. }
         | PrintBlock::Quote { .. }
@@ -422,7 +422,7 @@ fn layout_block(block: &PrintBlock, walk: &mut LayoutWalk<'_>) -> Result<(), Wea
         | PrintBlock::List { .. } => {
             let section = current_section(walk.section_stack);
             let metrics = effective_section_metrics(walk.layout_metrics, walk.doc_metrics, section);
-            layout_flow_block(block, &metrics, section, walk)?
+            layout_flow_block(block, &metrics, section, walk)?;
         }
         other => {
             let metrics = effective_section_metrics(
@@ -430,7 +430,7 @@ fn layout_block(block: &PrintBlock, walk: &mut LayoutWalk<'_>) -> Result<(), Wea
                 walk.doc_metrics,
                 current_section(walk.section_stack),
             );
-            layout_structure_block(other, &metrics, walk)?
+            layout_structure_block(other, &metrics, walk)?;
         }
     }
     Ok(())
@@ -510,17 +510,16 @@ fn layout_flow_block(
                 .and_then(|frame| frame.leading_milli)
                 .map(|_| metrics.body_leading);
             let align = resolved_prose_align(*text_align, inherit_align, knobs);
-            push_list_lines(
-                &mut seg.1,
-                *ordered,
+            let flow = ListFlow {
+                ordered: *ordered,
                 items,
-                *indent,
-                0,
-                align,
+                band_indent: *indent,
+                depth: 0,
+                text_align: align,
                 gap_after,
-                list_leading,
-                &mut ctx,
-            )
+                section_leading: list_leading,
+            };
+            push_list_lines(&mut seg.1, &flow, &mut ctx)
         }
         _ => unreachable!("non-flow block in layout_flow_block"),
     }

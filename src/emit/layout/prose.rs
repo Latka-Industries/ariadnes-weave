@@ -459,66 +459,41 @@ pub(super) fn layout_code(
     Ok(())
 }
 
-#[allow(clippy::too_many_arguments)]
+/// One list block: marker style, nesting, and the section gap after the top level.
+pub(super) struct ListFlow<'a> {
+    pub(super) ordered: bool,
+    pub(super) items: &'a [crate::ir::ListItem],
+    pub(super) band_indent: u32,
+    pub(super) depth: usize,
+    pub(super) text_align: TextAlign,
+    pub(super) gap_after: f32,
+    pub(super) section_leading: Option<f32>,
+}
+
 pub(super) fn push_list_lines(
     out: &mut Vec<LaidItem>,
-    ordered: bool,
-    items: &[crate::ir::ListItem],
-    band_indent: u32,
-    depth: usize,
-    text_align: TextAlign,
-    gap_after: f32,
-    section_leading: Option<f32>,
+    flow: &ListFlow<'_>,
     ctx: &mut LayoutCtx,
 ) -> Result<(), WeaveError> {
-    for (i, item) in items.iter().enumerate() {
-        push_one_list_item(
-            out,
-            ListPlace {
-                ordered,
-                item,
-                index: i,
-                band_indent,
-                depth,
-                text_align,
-                section_leading,
-            },
-            ctx,
-        )?;
+    for (index, item) in flow.items.iter().enumerate() {
+        push_one_list_item(out, flow, item, index, ctx)?;
     }
     // Only top-level lists trail into the next CV entry; nested trailers
     // were stacking a fat gap after every sub-bullet group.
-    if depth == 0 && gap_after > 0.0 {
-        out.push(LaidItem::Text(LaidLine::gap(gap_after)));
+    if flow.depth == 0 && flow.gap_after > 0.0 {
+        out.push(LaidItem::Text(LaidLine::gap(flow.gap_after)));
     }
     Ok(())
 }
 
-struct ListPlace<'a> {
-    ordered: bool,
-    item: &'a crate::ir::ListItem,
-    index: usize,
-    band_indent: u32,
-    depth: usize,
-    text_align: TextAlign,
-    section_leading: Option<f32>,
-}
-
 fn push_one_list_item(
     out: &mut Vec<LaidItem>,
-    place: ListPlace<'_>,
+    flow: &ListFlow<'_>,
+    item: &crate::ir::ListItem,
+    index: usize,
     ctx: &mut LayoutCtx,
 ) -> Result<(), WeaveError> {
-    let ListPlace {
-        ordered,
-        item,
-        index,
-        band_indent,
-        depth,
-        text_align,
-        section_leading,
-    } = place;
-    let marker = shape_list_marker(ordered, index, band_indent, depth, section_leading, ctx)?;
+    let marker = shape_list_marker(flow, index, ctx)?;
     let gutter = ctx.knobs.prose.list.end_gutter.max(0.0);
     let max_width = (ctx.metrics.content_width() - marker.body_indent - gutter)
         .max(ctx.knobs.prose.wrap.min_width);
@@ -545,7 +520,7 @@ fn push_one_list_item(
             max_width: Some(max_width),
             paint: PaintCategory::Text,
             hard_break_overflow: true,
-            text_align,
+            text_align: flow.text_align,
         },
     )?;
     prepend_list_marker(
@@ -557,15 +532,7 @@ fn push_one_list_item(
         marker.width,
         max_width,
     );
-    push_nested_list_children(
-        out,
-        item,
-        band_indent,
-        depth,
-        text_align,
-        section_leading,
-        ctx,
-    )
+    push_nested_list_children(out, item, flow, ctx)
 }
 
 struct ListMarkerGeom {
@@ -579,27 +546,26 @@ struct ListMarkerGeom {
 }
 
 fn shape_list_marker(
-    ordered: bool,
+    flow: &ListFlow<'_>,
     index: usize,
-    band_indent: u32,
-    depth: usize,
-    section_leading: Option<f32>,
     ctx: &mut LayoutCtx,
 ) -> Result<ListMarkerGeom, WeaveError> {
-    let text = if ordered {
+    let text = if flow.ordered {
         format!("{}. ", index + 1)
     } else {
         "• ".into()
     };
     #[allow(clippy::cast_precision_loss)]
-    let nest = ctx.knobs.prose.list.indent_per_depth * depth as f32;
-    let base_indent = ctx.knobs.prose.indent.pts(band_indent) + nest;
+    let nest = ctx.knobs.prose.list.indent_per_depth * flow.depth as f32;
+    let base_indent = ctx.knobs.prose.indent.pts(flow.band_indent) + nest;
     let font_size = ctx.metrics.body_size;
-    let leading = section_leading.unwrap_or(if ctx.metrics.dense_headings {
-        ctx.metrics.body_leading
-    } else {
-        font_size * ctx.knobs.prose.list.item_leading_factor
-    });
+    let leading = flow
+        .section_leading
+        .unwrap_or(if ctx.metrics.dense_headings {
+            ctx.metrics.body_leading
+        } else {
+            font_size * ctx.knobs.prose.list.item_leading_factor
+        });
     let marker_run = TextRun::plain(text.clone());
     let face = resolve_run_face(
         &marker_run,
@@ -640,36 +606,31 @@ fn shape_list_marker(
 fn push_nested_list_children(
     out: &mut Vec<LaidItem>,
     item: &crate::ir::ListItem,
-    band_indent: u32,
-    depth: usize,
-    text_align: TextAlign,
-    section_leading: Option<f32>,
+    flow: &ListFlow<'_>,
     ctx: &mut LayoutCtx,
 ) -> Result<(), WeaveError> {
     for child in &item.children {
         match child {
             PrintBlock::List {
-                ordered: child_ordered,
-                items: child_items,
-                indent: child_indent,
-                text_align: child_align,
+                ordered,
+                items,
+                indent,
+                text_align,
             } => {
-                let band = if *child_indent > 0 {
-                    *child_indent
-                } else {
-                    band_indent
+                let child = ListFlow {
+                    ordered: *ordered,
+                    items,
+                    band_indent: if *indent > 0 {
+                        *indent
+                    } else {
+                        flow.band_indent
+                    },
+                    depth: flow.depth + 1,
+                    text_align: text_align.unwrap_or(flow.text_align),
+                    gap_after: 0.0,
+                    section_leading: flow.section_leading,
                 };
-                push_list_lines(
-                    out,
-                    *child_ordered,
-                    child_items,
-                    band,
-                    depth + 1,
-                    child_align.unwrap_or(text_align),
-                    0.0,
-                    section_leading,
-                    ctx,
-                )?;
+                push_list_lines(out, &child, ctx)?;
             }
             other => return Err(WeaveError::UnsupportedBlock(block_name(other))),
         }

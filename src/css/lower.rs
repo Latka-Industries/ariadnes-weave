@@ -365,6 +365,7 @@ fn apply_table(style: &CssElementStyle, knobs: &mut LayoutKnobs, warnings: &mut 
     }
 }
 
+#[derive(Clone, Copy)]
 enum FamilySlot {
     Body,
     Text,
