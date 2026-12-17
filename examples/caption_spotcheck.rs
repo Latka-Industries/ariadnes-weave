@@ -52,6 +52,9 @@ fn doc() -> PrintDocument {
                 )],
                 indent: 0,
                 text_align: None,
+                leading_milli: None,
+                space_before_pt: None,
+                space_after_pt: None,
             },
             PrintBlock::figure(
                 PrintImage {
@@ -72,6 +75,9 @@ fn doc() -> PrintDocument {
                 runs: vec![TextRun::plain("Body after the figure.")],
                 indent: 0,
                 text_align: None,
+                leading_milli: None,
+                space_before_pt: None,
+                space_after_pt: None,
             },
         ],
     }

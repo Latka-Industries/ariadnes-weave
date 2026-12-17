@@ -31,6 +31,9 @@ fn heading_and_paragraph_emit_pdf_magic() {
                 )],
                 indent: 0,
                 text_align: None,
+                leading_milli: None,
+                space_before_pt: None,
+                space_after_pt: None,
             },
         ],
     };
@@ -64,6 +67,9 @@ fn serde_roundtrip_print_document() {
             runs: vec![TextRun::plain("roundtrip")],
             indent: 0,
             text_align: None,
+            leading_milli: None,
+            space_before_pt: None,
+            space_after_pt: None,
         }],
     };
     let json = serde_json::to_string(&doc).expect("serialize");

@@ -32,6 +32,9 @@ fn hello_doc() -> PrintDocument {
                 )],
                 indent: 0,
                 text_align: None,
+                leading_milli: None,
+                space_before_pt: None,
+                space_after_pt: None,
             },
         ],
     }
@@ -109,6 +112,9 @@ fn layout_place_flush_doc() -> PrintDocument {
                 runs: vec![TextRun::plain("Before layout chunk.")],
                 indent: 0,
                 text_align: None,
+                leading_milli: None,
+                space_before_pt: None,
+                space_after_pt: None,
             },
             PrintBlock::Layout {
                 ops: vec![
@@ -130,6 +136,9 @@ fn layout_place_flush_doc() -> PrintDocument {
                 runs: vec![TextRun::plain("After layout chunk.")],
                 indent: 0,
                 text_align: None,
+                leading_milli: None,
+                space_before_pt: None,
+                space_after_pt: None,
             },
         ],
     }
@@ -163,6 +172,9 @@ fn manuscript_two_chapters() -> PrintDocument {
                 runs: vec![TextRun::plain("Body of chapter one.")],
                 indent: 0,
                 text_align: None,
+                leading_milli: None,
+                space_before_pt: None,
+                space_after_pt: None,
             },
             PrintBlock::Heading {
                 level: 1,
@@ -178,6 +190,9 @@ fn manuscript_two_chapters() -> PrintDocument {
                 runs: vec![TextRun::plain("Body of chapter two.")],
                 indent: 0,
                 text_align: None,
+                leading_milli: None,
+                space_before_pt: None,
+                space_after_pt: None,
             },
         ],
     }
@@ -220,22 +235,22 @@ fn page_dict_count(pdf: &[u8]) -> usize {
 
 /// Pin: bump intentionally when emit layout/fonts/version (PDF Producer) change.
 const HELLO_PRINT_V0_SHA256: &str =
-    "819fdbf0584ec58412f8624d6c43fbc619665d23c1ad43094f40447d30a18b84";
+    "9f76a57c074b5b79f91e233e881fd65f2b92ca9463bc7a363cb6a1718f5382ed";
 
 /// Pin: bump intentionally when manuscript literary layout/fonts/version change.
 const MANUSCRIPT_TWO_CHAPTER_SHA256: &str =
-    "0cfb70474272ef83bfb18f768aa7472f802f2a292750744feef785a7bfe0e0af";
+    "d31054709e9513a6f01736d3c68fc4998c69ce77b0cfe8a5145c1eedfec41e92";
 
 /// Pin: bump intentionally when math box layout/version change.
 const QUADRATIC_FORMULA_SHA256: &str =
-    "72864631512e98867029153f5b0b47aca44a580c06c71878175a57aed41bdd1e";
+    "83e783ceed0b876fba86fefb68afeda4f556a345017522ea012919f03a8a0b5b";
 
 /// Pin: bump intentionally when display ∑/∏ under/over limit layout changes.
-const SUM_LIMITS_SHA256: &str = "b1ec3876c3c7892ddc08d4495f505a89047c78a6062bd7297cd3d65e1a2dad8a";
+const SUM_LIMITS_SHA256: &str = "23c52cb9ea18a002c78a99fa2c27d31d3dcb98017afa7a8fc0ddbb7666b66198";
 
 /// Pin: bump intentionally when layout place/vspace/rule paint changes.
 const LAYOUT_PLACE_FLUSH_SHA256: &str =
-    "121b7bc43c0d97f6f3082a3b188f55515420d168ceea926b36059ca44dc23e58";
+    "cf307844ce0db44209573870b826a65e632ab91a74c9c50f6dd4d1700716b1b7";
 
 #[test]
 fn emit_is_byte_identical_across_runs() {

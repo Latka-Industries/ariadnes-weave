@@ -162,6 +162,9 @@ let doc = PrintDocument {
             runs: vec![TextRun::plain("Body.")],
             indent: 0,
             text_align: None,
+            leading_milli: None,
+            space_before_pt: None,
+            space_after_pt: None,
         },
         PrintBlock::List {
             ordered: false,
@@ -171,6 +174,9 @@ let doc = PrintDocument {
             }],
             indent: 0,
             text_align: None,
+            leading_milli: None,
+            space_before_pt: None,
+            space_after_pt: None,
         },
     ],
 };

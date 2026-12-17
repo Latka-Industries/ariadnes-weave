@@ -263,9 +263,15 @@ fn resolved_quote_align(
 pub(super) struct SectionFrame {
     level: u8,
     body_size: f32,
-    leading_milli: Option<u16>,
+    leading_milli: Option<u32>,
     space_before_pt: Option<u16>,
     space_after_pt: Option<u16>,
+}
+
+/// Convert `leading_milli` (thousandths of font size; `1150` = 1.15) to PDF points.
+#[allow(clippy::cast_precision_loss)]
+pub(super) fn leading_from_milli(font_size: f32, milli: u32) -> f32 {
+    font_size * (milli as f32) / 1000.0
 }
 
 /// Active section, if a heading has opened one.
@@ -287,7 +293,7 @@ fn effective_section_metrics(
     let section_body = section.map_or(doc_metrics.body_size, |frame| frame.body_size);
     m.body_size = section_body;
     if let Some(milli) = section.and_then(|frame| frame.leading_milli) {
-        m.body_leading = section_body * f32::from(milli) / 1000.0;
+        m.body_leading = leading_from_milli(section_body, milli);
     } else if doc_metrics.body_size > 0.0 {
         m.body_leading = doc_metrics.body_leading * (section_body / doc_metrics.body_size);
     }
@@ -297,7 +303,7 @@ fn effective_section_metrics(
 fn push_heading_section(
     level: u8,
     body_size: Option<u16>,
-    leading_milli: Option<u16>,
+    leading_milli: Option<u32>,
     space_before_pt: Option<u16>,
     space_after_pt: Option<u16>,
     section_stack: &mut Vec<SectionFrame>,
@@ -321,9 +327,9 @@ fn push_heading_section(
     frame
 }
 
-/// Point gap for one edge: an explicit section value, otherwise the pack default.
-fn section_gap(section_pt: Option<u16>, pack: f32) -> f32 {
-    section_pt.map_or(pack, f32::from)
+/// Point gap for one edge: explicit block value, then section, then pack default.
+fn resolve_gap(block_pt: Option<u16>, section_pt: Option<u16>, pack: f32) -> f32 {
+    block_pt.or(section_pt).map_or(pack, f32::from)
 }
 
 /// Shared state for one layout walk over print blocks.
@@ -436,28 +442,50 @@ fn layout_block(block: &PrintBlock, walk: &mut LayoutWalk<'_>) -> Result<(), Wea
     Ok(())
 }
 
+fn with_block_leading(metrics: &ProfileMetrics, leading_milli: Option<u32>) -> ProfileMetrics {
+    let mut m = *metrics;
+    if let Some(milli) = leading_milli {
+        m.body_leading = leading_from_milli(m.body_size, milli);
+    }
+    m
+}
+
 fn layout_flow_block(
     block: &PrintBlock,
     metrics: &ProfileMetrics,
     section: Option<SectionFrame>,
     walk: &mut LayoutWalk<'_>,
 ) -> Result<(), WeaveError> {
+    let block_leading = match block {
+        PrintBlock::Paragraph { leading_milli, .. }
+        | PrintBlock::Quote { leading_milli, .. }
+        | PrintBlock::Callout { leading_milli, .. }
+        | PrintBlock::List { leading_milli, .. } => *leading_milli,
+        _ => None,
+    };
+    let block_metrics = with_block_leading(metrics, block_leading);
+    let section_before = section.and_then(|frame| frame.space_before_pt);
+    let section_after = section.and_then(|frame| frame.space_after_pt);
     let fonts = walk.fonts;
     let knobs = walk.knobs;
     let inherit_align = walk.inherit_align;
     let segments = &mut *walk.segments;
     let glyph_sets = &mut *walk.glyph_sets;
     let notes = &mut *walk.notes;
-    let mut ctx = layout_ctx(metrics, fonts, knobs, glyph_sets, notes);
+    let mut ctx = layout_ctx(&block_metrics, fonts, knobs, glyph_sets, notes);
     match block {
         PrintBlock::Paragraph {
             runs,
             indent,
             text_align,
+            leading_milli: _,
+            space_before_pt,
+            space_after_pt,
         } => {
             let seg = segments.last_mut().expect("segment");
-            let gap_before = section_gap(
-                section.and_then(|frame| frame.space_before_pt),
+            let gap_before = resolve_gap(
+                *space_before_pt,
+                section_before,
                 knobs.prose.paragraph.gap_before,
             );
             if gap_before > 0.0 {
@@ -465,17 +493,25 @@ fn layout_flow_block(
             }
             let band = knobs.prose.indent.pts(*indent) + knobs.prose.paragraph.pad_start;
             let align = resolved_prose_align(*text_align, inherit_align, knobs);
-            let mut layout = body_layout(metrics, knobs, band, PaintCategory::Text, align);
-            layout.gap_after = section_gap(
-                section.and_then(|frame| frame.space_after_pt),
+            let mut layout = body_layout(&block_metrics, knobs, band, PaintCategory::Text, align);
+            layout.gap_after = resolve_gap(
+                *space_after_pt,
+                section_after,
                 knobs.prose.paragraph.gap_after,
             );
             push_styled_runs(&mut seg.1, runs, &mut ctx, layout)
         }
-        PrintBlock::Quote { runs, text_align } => {
-            let gap_before = section_gap(section.and_then(|frame| frame.space_before_pt), 0.0);
-            let gap_after = section_gap(
-                section.and_then(|frame| frame.space_after_pt),
+        PrintBlock::Quote {
+            runs,
+            text_align,
+            leading_milli: _,
+            space_before_pt,
+            space_after_pt,
+        } => {
+            let gap_before = resolve_gap(*space_before_pt, section_before, 0.0);
+            let gap_after = resolve_gap(
+                *space_after_pt,
+                section_after,
                 knobs.prose.paragraph.gap_after,
             );
             layout_quote(
@@ -491,24 +527,38 @@ fn layout_flow_block(
             title,
             body,
             callout_kind: _,
-        } => layout_callout(title, body, &mut ctx, segments),
+            leading_milli: _,
+            space_before_pt,
+            space_after_pt,
+        } => {
+            let gap_before = space_before_pt.map_or(0.0, f32::from);
+            let gap_after = space_after_pt.map_or(knobs.prose.paragraph.gap_after, f32::from);
+            layout_callout(title, body, gap_before, gap_after, &mut ctx, segments)
+        }
         PrintBlock::Code { lang: _, text } => layout_code(text, &mut ctx, segments),
         PrintBlock::List {
             ordered,
             items,
             indent,
             text_align,
+            leading_milli,
+            space_before_pt,
+            space_after_pt,
         } => {
             let seg = segments.last_mut().expect("segment");
-            let gap_before = section_gap(section.and_then(|frame| frame.space_before_pt), 0.0);
+            let gap_before = resolve_gap(*space_before_pt, section_before, 0.0);
             if gap_before > 0.0 {
                 seg.1.push(LaidItem::Text(LaidLine::gap(gap_before)));
             }
-            let pack_after = if metrics.dense_headings { 2.5 } else { 8.0 };
-            let gap_after = section_gap(section.and_then(|frame| frame.space_after_pt), pack_after);
-            let list_leading = section
-                .and_then(|frame| frame.leading_milli)
-                .map(|_| metrics.body_leading);
+            let pack_after = if block_metrics.dense_headings {
+                2.5
+            } else {
+                8.0
+            };
+            let gap_after = resolve_gap(*space_after_pt, section_after, pack_after);
+            let list_leading = leading_milli
+                .or_else(|| section.and_then(|frame| frame.leading_milli))
+                .map(|_| block_metrics.body_leading);
             let align = resolved_prose_align(*text_align, inherit_align, knobs);
             let flow = ListFlow {
                 ordered: *ordered,
@@ -697,8 +747,8 @@ mod section_body_tests {
     use super::collect_layout;
     use crate::font::FontBag;
     use crate::ir::{
-        BreakHint, HeadingSection, ListItem, PrintBlock, PrintDocument, PrintMeta, PrintProfileId,
-        TextRun,
+        BlockSpacing, BreakHint, HeadingSection, ListItem, PrintBlock, PrintDocument, PrintMeta,
+        PrintProfileId, TextRun,
     };
     use crate::knobs::LayoutKnobs;
     use crate::options::EmitOptions;
@@ -847,7 +897,7 @@ mod section_body_tests {
         level: u8,
         title: &str,
         body_size: Option<u16>,
-        leading_milli: Option<u16>,
+        leading_milli: Option<u32>,
         space_before_pt: Option<u16>,
         space_after_pt: Option<u16>,
     ) -> PrintBlock {
@@ -874,6 +924,9 @@ mod section_body_tests {
             }],
             indent: 0,
             text_align: None,
+            leading_milli: None,
+            space_before_pt: None,
+            space_after_pt: None,
         }
     }
 
@@ -1020,5 +1073,238 @@ mod section_body_tests {
         assert!(old.get("space_after_pt").is_none());
         let parsed: PrintBlock = serde_json::from_value(old).expect("parse");
         assert_eq!(parsed, sized);
+    }
+
+    /// THI-818: two paragraphs with different overrides inside one section do not leak.
+    #[test]
+    fn paragraph_spacing_overrides_section_without_leaking() {
+        let (segments, metrics) = lay(vec![
+            heading(1, "Section", None, Some(1500), Some(10), Some(6)),
+            PrintBlock::paragraph(vec![TextRun::plain("First.")]).with_spacing(BlockSpacing {
+                leading_milli: Some(2000),
+                space_before_pt: Some(18),
+                space_after_pt: Some(2),
+            }),
+            PrintBlock::paragraph(vec![TextRun::plain("Second.")]).with_spacing(BlockSpacing {
+                leading_milli: Some(1100),
+                space_before_pt: None,
+                space_after_pt: Some(0),
+            }),
+            PrintBlock::paragraph(vec![TextRun::plain("Third.")]),
+        ]);
+        let edges = body_edges(&probes(&segments), metrics.body_size);
+        assert_eq!(edges.len(), 3);
+        // First overrides all three.
+        assert_close(edges[0].0, 18.0, "first before");
+        assert_close(edges[0].1, metrics.body_size * 2.0, "first leading");
+        assert_close(edges[0].2, 2.0, "first after");
+        // Second overrides leading + after (0 suppresses gap); before falls back to section (10).
+        assert_close(edges[1].0, 10.0, "second before inherits section");
+        assert_close(edges[1].1, metrics.body_size * 1.1, "second leading");
+        // Third pushes its own before-gap (10), so line immediately after second is that gap (10),
+        // not a leaked after-gap from first or section.
+        assert_close(
+            edges[1].2,
+            10.0,
+            "second after suppressed; next is third before",
+        );
+        // Third returns cleanly to section spacing.
+        assert_close(edges[2].0, 10.0, "third before inherits section");
+        assert_close(
+            edges[2].1,
+            metrics.body_size * 1.5,
+            "third leading inherits section",
+        );
+        assert_close(edges[2].2, 6.0, "third after inherits section");
+    }
+
+    /// THI-818: two paragraphs with different overrides and no heading do not leak.
+    #[test]
+    fn paragraph_spacing_without_heading_overrides_pack_without_leaking() {
+        let (segments, metrics) = lay(vec![
+            PrintBlock::paragraph(vec![TextRun::plain("Tight.")]).with_spacing(BlockSpacing {
+                leading_milli: Some(1000),
+                space_before_pt: Some(0),
+                space_after_pt: Some(0),
+            }),
+            PrintBlock::paragraph(vec![TextRun::plain("Loose.")]).with_spacing(BlockSpacing {
+                leading_milli: Some(1800),
+                space_before_pt: Some(14),
+                space_after_pt: Some(22),
+            }),
+            PrintBlock::paragraph(vec![TextRun::plain("Default.")]),
+        ]);
+        let edges = body_edges(&probes(&segments), metrics.body_size);
+        assert_eq!(edges.len(), 3);
+        // Tight has no before gap; the line after it is Loose's before gap (14),
+        // confirming Tight's after-gap was suppressed.
+        assert_close(edges[0].0, 0.0, "tight before suppressed");
+        assert_close(edges[0].1, metrics.body_size * 1.0, "tight leading");
+        assert_close(edges[0].2, 14.0, "tight after suppressed");
+        assert_close(edges[1].0, 14.0, "loose before");
+        assert_close(edges[1].1, metrics.body_size * 1.8, "loose leading");
+        assert_close(edges[1].2, 22.0, "loose after");
+        // Default falls back to pack defaults (print@0: gap_before 0, gap_after 10, body_leading).
+        assert_close(
+            edges[2].0,
+            22.0,
+            "default before is pack (0), sees loose after",
+        );
+        assert_close(edges[2].1, metrics.body_leading, "default leading is pack");
+        assert_close(edges[2].2, 10.0, "default after is pack");
+    }
+
+    /// THI-818: quote, list (including nested), and callout honor per-block spacing without leaking.
+    #[test]
+    fn quote_list_and_callout_per_block_spacing() {
+        let nested_list = PrintBlock::List {
+            ordered: false,
+            items: vec![ListItem {
+                runs: vec![TextRun::plain("Child")],
+                children: Vec::new(),
+            }],
+            indent: 0,
+            text_align: None,
+            leading_milli: None,
+            space_before_pt: None,
+            space_after_pt: None,
+        };
+        let parent_list = PrintBlock::List {
+            ordered: false,
+            items: vec![ListItem {
+                runs: vec![TextRun::plain("Parent")],
+                children: vec![nested_list],
+            }],
+            indent: 0,
+            text_align: None,
+            leading_milli: None,
+            space_before_pt: None,
+            space_after_pt: None,
+        }
+        .with_spacing(BlockSpacing {
+            leading_milli: Some(1900),
+            space_before_pt: Some(9),
+            space_after_pt: Some(15),
+        });
+        let (segments, metrics) = lay(vec![
+            heading(1, "Sec", None, Some(1500), Some(5), Some(7)),
+            PrintBlock::quote(vec![TextRun::plain("Q.")]).with_spacing(BlockSpacing {
+                leading_milli: Some(1300),
+                space_before_pt: Some(11),
+                space_after_pt: Some(3),
+            }),
+            parent_list,
+            PrintBlock::callout("note", vec![], vec![TextRun::plain("C.")]).with_spacing(
+                BlockSpacing {
+                    leading_milli: Some(1700),
+                    space_before_pt: Some(13),
+                    space_after_pt: Some(17),
+                },
+            ),
+            PrintBlock::callout("note", vec![], vec![TextRun::plain("C2.")]),
+            PrintBlock::paragraph(vec![TextRun::plain("After.")]),
+        ]);
+        let edges = body_edges(&probes(&segments), metrics.body_size);
+        // Quote, Parent, Child, After (callouts are LaidItem::Callout, checked separately).
+        assert_eq!(edges.len(), 4);
+        assert_close(edges[0].0, 11.0, "quote before");
+        assert_close(edges[0].1, metrics.body_size * 1.3, "quote leading");
+        assert_close(edges[0].2, 3.0, "quote after");
+        assert_close(edges[1].0, 9.0, "list before");
+        assert_close(edges[1].1, metrics.body_size * 1.9, "list leading");
+        assert_close(
+            edges[2].1,
+            metrics.body_size * 1.9,
+            "nested list inherits list leading",
+        );
+        assert_close(edges[2].2, 15.0, "list after");
+        assert_close(edges[3].0, 5.0, "after para restores section before");
+        assert_close(
+            edges[3].1,
+            metrics.body_size * 1.5,
+            "after para restores section leading",
+        );
+        assert_close(edges[3].2, 7.0, "after para restores section after");
+
+        let callouts: Vec<&super::super::types::LaidCallout> = segments
+            .iter()
+            .flat_map(|(_, items)| items.iter())
+            .filter_map(|item| match item {
+                LaidItem::Callout(c) => Some(c),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(callouts.len(), 2);
+        assert_close(
+            callouts[0].lines[0].leading,
+            metrics.body_size * 1.7,
+            "callout leading",
+        );
+        assert_close(callouts[0].gap_after, 17.0, "callout after");
+        // Second callout inherits section leading (1.5) and keeps pack gap_after (10), not section (7).
+        assert_close(
+            callouts[1].lines[0].leading,
+            metrics.body_size * 1.5,
+            "callout2 section leading",
+        );
+        assert_close(callouts[1].gap_after, 10.0, "callout2 pack after");
+    }
+
+    /// THI-818 / THI-813: `leading_milli` supports `u32` values above `u16::MAX` (e.g. 100_000).
+    #[test]
+    fn leading_milli_supports_u32_above_u16_max() {
+        let (segments, metrics) = lay(vec![
+            heading(1, "Wide", None, Some(100_000), None, None),
+            PrintBlock::paragraph(vec![TextRun::plain("Section wide.")]),
+            PrintBlock::paragraph(vec![TextRun::plain("Para wide.")]).with_spacing(BlockSpacing {
+                leading_milli: Some(80_000),
+                space_before_pt: None,
+                space_after_pt: None,
+            }),
+        ]);
+        let edges = body_edges(&probes(&segments), metrics.body_size);
+        assert_eq!(edges.len(), 2);
+        assert_close(edges[0].1, metrics.body_size * 100.0, "heading u32 leading");
+        assert_close(
+            edges[1].1,
+            metrics.body_size * 80.0,
+            "paragraph u32 leading",
+        );
+    }
+
+    /// THI-818: per-block spacing fields round-trip in JSON and stay omitted when `None`.
+    #[test]
+    fn block_spacing_fields_round_trip_and_stay_optional() {
+        let plain_blocks = vec![
+            PrintBlock::paragraph(vec![TextRun::plain("p")]),
+            PrintBlock::quote(vec![TextRun::plain("q")]),
+            bullet("l"),
+            PrintBlock::callout("note", vec![], vec![TextRun::plain("c")]),
+        ];
+        let spacing = BlockSpacing {
+            leading_milli: Some(1250),
+            space_before_pt: Some(4),
+            space_after_pt: None,
+        };
+        for plain in plain_blocks {
+            let old = serde_json::to_value(&plain).expect("serialize plain");
+            assert!(old.get("leading_milli").is_none());
+            assert!(old.get("space_before_pt").is_none());
+            assert!(old.get("space_after_pt").is_none());
+            assert_eq!(
+                serde_json::from_value::<PrintBlock>(old).expect("parse"),
+                plain
+            );
+
+            let spaced = plain.with_spacing(spacing);
+            let value = serde_json::to_value(&spaced).expect("serialize spaced");
+            assert_eq!(value["leading_milli"], 1250);
+            assert_eq!(value["space_before_pt"], 4);
+            assert!(value.get("space_after_pt").is_none());
+            assert_eq!(
+                serde_json::from_value::<PrintBlock>(value).expect("parse"),
+                spaced
+            );
+        }
     }
 }

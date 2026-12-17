@@ -44,6 +44,9 @@ fn para(text: &str) -> PrintBlock {
         runs: vec![TextRun::plain(text)],
         indent: 0,
         text_align: None,
+        leading_milli: None,
+        space_before_pt: None,
+        space_after_pt: None,
     }
 }
 
