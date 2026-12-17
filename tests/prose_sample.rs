@@ -55,6 +55,9 @@ fn prose_doc() -> PrintDocument {
                 ],
                 indent: 0,
                 text_align: None,
+                leading_milli: None,
+                space_before_pt: None,
+                space_after_pt: None,
             },
             PrintBlock::List {
                 ordered: false,
@@ -73,6 +76,9 @@ fn prose_doc() -> PrintDocument {
                             }],
                             indent: 0,
                             text_align: None,
+                            leading_milli: None,
+                            space_before_pt: None,
+                            space_after_pt: None,
                         }],
                     },
                     ListItem {
@@ -82,10 +88,16 @@ fn prose_doc() -> PrintDocument {
                 ],
                 indent: 0,
                 text_align: None,
+                leading_milli: None,
+                space_before_pt: None,
+                space_after_pt: None,
             },
             PrintBlock::Quote {
                 runs: vec![TextRun::plain("Quoted line for the MVP path.")],
                 text_align: None,
+                leading_milli: None,
+                space_before_pt: None,
+                space_after_pt: None,
             },
             PrintBlock::Code {
                 lang: Some("rust".into()),
@@ -106,6 +118,9 @@ fn prose_doc() -> PrintDocument {
                 runs: vec![TextRun::plain("Second page after an explicit break.")],
                 indent: 0,
                 text_align: None,
+                leading_milli: None,
+                space_before_pt: None,
+                space_after_pt: None,
             },
         ],
     }

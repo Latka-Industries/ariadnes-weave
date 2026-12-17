@@ -29,6 +29,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 runs: vec![TextRun::plain("Before layout chunk.")],
                 indent: 0,
                 text_align: None,
+                leading_milli: None,
+                space_before_pt: None,
+                space_after_pt: None,
             },
             PrintBlock::Layout {
                 ops: vec![
@@ -50,6 +53,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 runs: vec![TextRun::plain("After layout chunk.")],
                 indent: 0,
                 text_align: None,
+                leading_milli: None,
+                space_before_pt: None,
+                space_after_pt: None,
             },
         ],
     };

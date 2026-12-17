@@ -330,6 +330,8 @@ pub(super) fn layout_quote(
 pub(super) fn layout_callout(
     title: &[TextRun],
     body: &[TextRun],
+    gap_before: f32,
+    gap_after: f32,
     ctx: &mut LayoutCtx,
     segments: &mut [LayoutSegment],
 ) -> Result<(), WeaveError> {
@@ -342,7 +344,6 @@ pub(super) fn layout_callout(
     let rule_gap = ctx.knobs.prose.callout.rule_gap;
     let text_indent = band_indent + rule_w + rule_gap;
     let title_gap = ctx.knobs.prose.callout.title_gap;
-    let gap_after = ctx.knobs.prose.paragraph.gap_after;
 
     let mut lines: Vec<LaidLine> = Vec::new();
     if !title.is_empty() {
@@ -399,6 +400,9 @@ pub(super) fn layout_callout(
         take_text_lines(&mut items, &mut lines);
     }
     let seg = segments.last_mut().expect("segment");
+    if gap_before > 0.0 {
+        seg.1.push(LaidItem::Text(LaidLine::gap(gap_before)));
+    }
     seg.1.push(LaidItem::Callout(LaidCallout {
         lines,
         gap_after,
@@ -616,7 +620,13 @@ fn push_nested_list_children(
                 items,
                 indent,
                 text_align,
+                leading_milli,
+                space_before_pt: _,
+                space_after_pt: _,
             } => {
+                let child_leading = leading_milli
+                    .map(|milli| super::leading_from_milli(ctx.metrics.body_size, milli))
+                    .or(flow.section_leading);
                 let child = ListFlow {
                     ordered: *ordered,
                     items,
@@ -628,7 +638,7 @@ fn push_nested_list_children(
                     depth: flow.depth + 1,
                     text_align: text_align.unwrap_or(flow.text_align),
                     gap_after: 0.0,
-                    section_leading: flow.section_leading,
+                    section_leading: child_leading,
                 };
                 push_list_lines(out, &child, ctx)?;
             }

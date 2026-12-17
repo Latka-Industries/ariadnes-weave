@@ -55,6 +55,9 @@ fn hello_doc() -> PrintDocument {
                 )],
                 indent: 0,
                 text_align: None,
+                leading_milli: None,
+                space_before_pt: None,
+                space_after_pt: None,
             },
         ],
     }
@@ -152,12 +155,18 @@ fn live_heading_chrome_token_tracks_h1() {
             runs: vec![TextRun::plain("First section body.")],
             indent: 0,
             text_align: None,
+            leading_milli: None,
+            space_before_pt: None,
+            space_after_pt: None,
         },
         PrintBlock::heading(1, vec![TextRun::plain("Beta")], BreakHint::None),
         PrintBlock::Paragraph {
             runs: vec![TextRun::plain("Second section body.")],
             indent: 0,
             text_align: None,
+            leading_milli: None,
+            space_before_pt: None,
+            space_after_pt: None,
         },
     ];
     let mut alpha_beta = note_doc("DocTitle", blocks);
@@ -311,6 +320,9 @@ fn hyphenate_changes_narrow_emit() {
             runs: vec![TextRun::plain(long)],
             indent: 6,
             text_align: None,
+            leading_milli: None,
+            space_before_pt: None,
+            space_after_pt: None,
         }],
     );
     let on = emit_with_layout_tweak(&doc, |layout| {
@@ -358,6 +370,9 @@ fn prose_word_spacing_is_wider_than_glued_words() {
             runs: vec![TextRun::plain("Hello world from weave")],
             indent: 0,
             text_align: None,
+            leading_milli: None,
+            space_before_pt: None,
+            space_after_pt: None,
         }],
     };
     let bytes = emit_pdf(&doc).expect("emit");
@@ -390,6 +405,9 @@ fn pinned_face_from_emit_options() {
             runs: vec![TextRun::pinned("Pinned mono run", "mono")],
             indent: 0,
             text_align: None,
+            leading_milli: None,
+            space_before_pt: None,
+            space_after_pt: None,
         }],
     };
     let bytes = emit_pdf_with(&doc, &opts).expect("emit pinned");
@@ -416,6 +434,9 @@ fn mid_doc_size_milli_pt_emits() {
             ],
             indent: 0,
             text_align: None,
+            leading_milli: None,
+            space_before_pt: None,
+            space_after_pt: None,
         }],
     };
     let bytes = emit_pdf(&doc).expect("emit sized");
@@ -440,6 +461,9 @@ fn unknown_pinned_face_errors() {
             runs: vec![TextRun::pinned("x", "no-such-face")],
             indent: 0,
             text_align: None,
+            leading_milli: None,
+            space_before_pt: None,
+            space_after_pt: None,
         }],
     };
     let err = emit_pdf_with(&doc, &EmitOptions::default()).expect_err("unknown pin");
@@ -581,6 +605,9 @@ fn category_cite_font_pin() {
             }],
             indent: 0,
             text_align: None,
+            leading_milli: None,
+            space_before_pt: None,
+            space_after_pt: None,
         }],
     };
     let bytes = emit_pdf_with(&doc, &opts).expect("cite category font");
@@ -603,6 +630,9 @@ fn unknown_category_font_errors() {
             runs: vec![TextRun::plain("x")],
             indent: 0,
             text_align: None,
+            leading_milli: None,
+            space_before_pt: None,
+            space_after_pt: None,
         }],
     };
     let err = emit_pdf_with(&doc, &EmitOptions::bundled_only().with_layout(layout))
@@ -627,6 +657,9 @@ fn os_with_fallback_requires_feature() {
             runs: vec![TextRun::plain("hi")],
             indent: 0,
             text_align: None,
+            leading_milli: None,
+            space_before_pt: None,
+            space_after_pt: None,
         }],
     };
     let err = emit_pdf_with(&doc, &EmitOptions::os_with_fallback());
@@ -662,6 +695,9 @@ fn os_missing_family_falls_back_to_liberation() {
             )],
             indent: 0,
             text_align: None,
+            leading_milli: None,
+            space_before_pt: None,
+            space_after_pt: None,
         }],
     };
     let bytes = emit_pdf_with(&doc, &EmitOptions::os_with_fallback()).expect("fallback emit");
@@ -694,6 +730,9 @@ fn hard_breaks_overlong_token() {
             runs: vec![TextRun::plain(long)],
             indent: 0,
             text_align: None,
+            leading_milli: None,
+            space_before_pt: None,
+            space_after_pt: None,
         }],
     };
     let bytes = emit_pdf(&doc).expect("emit overlong");
@@ -753,6 +792,9 @@ fn styled_runs_embed_bold_font() {
         ],
         indent: 0,
         text_align: None,
+        leading_milli: None,
+        space_before_pt: None,
+        space_after_pt: None,
     });
     let bytes = emit_pdf(&doc).expect("emit");
     let s = String::from_utf8_lossy(&bytes);
@@ -774,6 +816,9 @@ fn emits_unicode_em_dash() {
             runs: vec![TextRun::plain("alpha — omega")],
             indent: 0,
             text_align: None,
+            leading_milli: None,
+            space_before_pt: None,
+            space_after_pt: None,
         }],
     };
     let bytes = emit_pdf(&doc).expect("emit unicode");
@@ -871,6 +916,9 @@ fn accepts_resume_v0_us_letter_mediabox() {
             runs: vec![TextRun::plain("Dense body.")],
             indent: 0,
             text_align: None,
+            leading_milli: None,
+            space_before_pt: None,
+            space_after_pt: None,
         }],
     };
     doc.profile = PrintProfileId::resume_v0();
@@ -898,6 +946,9 @@ fn slide_emits_own_page() {
                 runs: vec![TextRun::plain("Before slides.")],
                 indent: 0,
                 text_align: None,
+                leading_milli: None,
+                space_before_pt: None,
+                space_after_pt: None,
             },
             PrintBlock::Slide {
                 layout_id: "title-body".into(),
@@ -923,6 +974,9 @@ fn slide_emits_own_page() {
                 runs: vec![TextRun::plain("After slides.")],
                 indent: 0,
                 text_align: None,
+                leading_milli: None,
+                space_before_pt: None,
+                space_after_pt: None,
             },
         ],
     };
@@ -973,6 +1027,9 @@ fn manuscript_emphasis_uses_serif_italic() {
             ],
             indent: 0,
             text_align: None,
+            leading_milli: None,
+            space_before_pt: None,
+            space_after_pt: None,
         }],
     };
     let bytes = emit_pdf(&doc).expect("emit");
@@ -1018,6 +1075,9 @@ fn quote_only_doc(body: &str) -> PrintDocument {
         blocks: vec![PrintBlock::Quote {
             runs: vec![TextRun::plain(body)],
             text_align: None,
+            leading_milli: None,
+            space_before_pt: None,
+            space_after_pt: None,
         }],
     }
 }
@@ -1049,10 +1109,16 @@ fn aesthetic_colors_and_cite_underline_affect_emit() {
                 runs: vec![TextRun::plain("Body text.")],
                 indent: 0,
                 text_align: None,
+                leading_milli: None,
+                space_before_pt: None,
+                space_after_pt: None,
             },
             PrintBlock::Quote {
                 runs: vec![TextRun::plain("Quoted.")],
                 text_align: None,
+                leading_milli: None,
+                space_before_pt: None,
+                space_after_pt: None,
             },
             PrintBlock::Paragraph {
                 runs: vec![TextRun {
@@ -1068,6 +1134,9 @@ fn aesthetic_colors_and_cite_underline_affect_emit() {
                 }],
                 indent: 0,
                 text_align: None,
+                leading_milli: None,
+                space_before_pt: None,
+                space_after_pt: None,
             },
         ],
     };
@@ -1116,6 +1185,9 @@ fn heading_color_knob_overrides_text_color() {
                 runs: vec![TextRun::plain("Body text.")],
                 indent: 0,
                 text_align: None,
+                leading_milli: None,
+                space_before_pt: None,
+                space_after_pt: None,
             },
         ],
     };
@@ -1392,6 +1464,9 @@ fn paragraph_text_align_affects_emit() {
             runs: vec![TextRun::plain(lorem)],
             indent: 0,
             text_align: None,
+            leading_milli: None,
+            space_before_pt: None,
+            space_after_pt: None,
         }],
     );
 
@@ -1569,6 +1644,9 @@ fn inline_style_underline_without_cite() {
             runs: vec![TextRun::plain("No underline.")],
             indent: 0,
             text_align: None,
+            leading_milli: None,
+            space_before_pt: None,
+            space_after_pt: None,
         }],
     };
     let underlined = PrintDocument {
@@ -1588,6 +1666,9 @@ fn inline_style_underline_without_cite() {
             }],
             indent: 0,
             text_align: None,
+            leading_milli: None,
+            space_before_pt: None,
+            space_after_pt: None,
         }],
     };
 
@@ -1625,6 +1706,9 @@ fn link_uri_emits_pdf_uri_annotation() {
             ],
             indent: 0,
             text_align: None,
+            leading_milli: None,
+            space_before_pt: None,
+            space_after_pt: None,
         }],
     };
     let pdf = emit_pdf(&doc).expect("linked pdf");
@@ -1656,11 +1740,17 @@ fn cite_link_color_does_not_leak_across_lines() {
                 runs: vec![TextRun::link("Go", "https://example.com/")],
                 indent: 0,
                 text_align: None,
+                leading_milli: None,
+                space_before_pt: None,
+                space_after_pt: None,
             },
             PrintBlock::Paragraph {
                 runs: vec![TextRun::plain("Stay black.")],
                 indent: 0,
                 text_align: None,
+                leading_milli: None,
+                space_before_pt: None,
+                space_after_pt: None,
             },
             PrintBlock::row_two(
                 vec![TextRun::link("Org", "https://example.com/")],
@@ -1794,6 +1884,9 @@ fn link_auto_underline_is_opt_in() {
             runs: vec![TextRun::link("here", "https://example.com/")],
             indent: 0,
             text_align: None,
+            leading_milli: None,
+            space_before_pt: None,
+            space_after_pt: None,
         }],
     };
     let plain = emit_pdf(&linked).expect("default link");
@@ -2345,6 +2438,9 @@ fn float_near_figure_emits() {
                 runs: vec![TextRun::plain("See the figure nearby.")],
                 indent: 0,
                 text_align: None,
+                leading_milli: None,
+                space_before_pt: None,
+                space_after_pt: None,
             },
             figure_with_caption("Caption.", FigurePlacement::FloatNear),
         ],
@@ -2367,6 +2463,9 @@ fn sealed_cjk_fallback_embeds_in_pdf() {
             runs: vec![TextRun::plain("Hello 中文测试")],
             indent: 0,
             text_align: None,
+            leading_milli: None,
+            space_before_pt: None,
+            space_after_pt: None,
         }],
     };
     let bytes = emit_pdf(&doc).expect("emit cjk");
@@ -2394,6 +2493,9 @@ fn sealed_emoji_fallback_embeds_in_pdf() {
             runs: vec![TextRun::plain("Hello 😀🔥")],
             indent: 0,
             text_align: None,
+            leading_milli: None,
+            space_before_pt: None,
+            space_after_pt: None,
         }],
     };
     let bytes = emit_pdf(&doc).expect("emit emoji");
@@ -2560,6 +2662,9 @@ fn toc_entry_emits_goto_annotation() {
                 runs: vec![TextRun::plain("Body after the heading.")],
                 indent: 0,
                 text_align: None,
+                leading_milli: None,
+                space_before_pt: None,
+                space_after_pt: None,
             },
         ],
     };
@@ -2594,6 +2699,9 @@ fn headings_emit_pdf_outline_bookmarks() {
                 runs: vec![TextRun::plain("Intro body.")],
                 indent: 0,
                 text_align: None,
+                leading_milli: None,
+                space_before_pt: None,
+                space_after_pt: None,
             },
             PrintBlock::heading_dest(
                 2,
@@ -2612,6 +2720,9 @@ fn headings_emit_pdf_outline_bookmarks() {
                 runs: vec![TextRun::plain("More body.")],
                 indent: 0,
                 text_align: None,
+                leading_milli: None,
+                space_before_pt: None,
+                space_after_pt: None,
             },
         ],
     };

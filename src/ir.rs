@@ -107,10 +107,30 @@ pub struct HeadingSection {
     /// Section body size in PDF points. Absent → profile body size.
     pub body_size: Option<u16>,
     /// Line height in thousandths of the section font size. `1150` is 1.15.
-    pub leading_milli: Option<u16>,
+    pub leading_milli: Option<u32>,
     /// Points before each paragraph, list, and quote in the section.
     pub space_before_pt: Option<u16>,
     /// Points after each paragraph, list, and quote in the section.
+    pub space_after_pt: Option<u16>,
+}
+
+/// Optional per-block line height and vertical gaps (THI-818).
+///
+/// Applies only to the single block it is attached to; subsequent blocks are
+/// unaffected. `None` fields fall back to the enclosing [`HeadingSection`]
+/// (for blocks that inherit section spacing) and then to the document / pack
+/// default.
+///
+/// `leading_milli` is thousandths of the active body font size (`1150` = 1.15).
+/// `space_before_pt` and `space_after_pt` are in PDF points; `0` suppresses the
+/// gap for that edge.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct BlockSpacing {
+    /// Line height in thousandths of the active body font size. `1150` is 1.15.
+    pub leading_milli: Option<u32>,
+    /// Points before this block. `0` adds no gap.
+    pub space_before_pt: Option<u16>,
+    /// Points after this block. `0` adds no gap.
     pub space_after_pt: Option<u16>,
 }
 
@@ -140,7 +160,7 @@ pub enum PrintBlock {
         /// Absent on a top-level heading → scale the document leading by the section
         /// size ratio (THI-435).
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        leading_milli: Option<u16>,
+        leading_milli: Option<u32>,
         /// Points before each paragraph, list, and quote in this section (THI-811).
         ///
         /// Same scope and inheritance as [`HeadingSection::leading_milli`]. Absent →
@@ -166,6 +186,21 @@ pub enum PrintBlock {
         /// `None` → inherit from enclosing [`Self::Columns`] region, else pack knobs.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         text_align: Option<TextAlign>,
+        /// Per-block line height in thousandths of the active body font size (THI-818).
+        ///
+        /// Overrides section and document leading for this block only.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        leading_milli: Option<u32>,
+        /// Per-block points before this paragraph (THI-818). `0` adds no gap.
+        ///
+        /// Overrides section `space_before_pt` and pack `[paragraph].gap_before`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        space_before_pt: Option<u16>,
+        /// Per-block points after this paragraph (THI-818). `0` adds no gap.
+        ///
+        /// Overrides section `space_after_pt` and pack `[paragraph].gap_after`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        space_after_pt: Option<u16>,
     },
     /// Ordered or bullet list (items already coalesced from Tessera chunks).
     List {
@@ -179,6 +214,18 @@ pub enum PrintBlock {
         /// Per-block override of pack `[paragraph].text_align` (THI-398).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         text_align: Option<TextAlign>,
+        /// Per-block line height in thousandths of the active body font size (THI-818).
+        ///
+        /// Overrides section and list-item leading for this list (and nested child
+        /// lists that omit their own `leading_milli`).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        leading_milli: Option<u32>,
+        /// Per-block points before a top-level list (THI-818). `0` adds no gap.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        space_before_pt: Option<u16>,
+        /// Per-block points after a top-level list (THI-818). `0` adds no gap.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        space_after_pt: Option<u16>,
     },
     /// Fenced / indented code block.
     Code {
@@ -195,6 +242,15 @@ pub enum PrintBlock {
         /// take pack `[paragraph].text_align` unless set).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         text_align: Option<TextAlign>,
+        /// Per-block line height in thousandths of the active body font size (THI-818).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        leading_milli: Option<u32>,
+        /// Per-block points before this quote (THI-818). `0` adds no gap.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        space_before_pt: Option<u16>,
+        /// Per-block points after this quote (THI-818). `0` adds no gap.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        space_after_pt: Option<u16>,
     },
     /// Titled band: kind + optional title + body (THI-412 / THI-414).
     ///
@@ -210,6 +266,15 @@ pub enum PrintBlock {
         /// Body runs (one wrapped paragraph).
         #[serde(default)]
         body: Vec<TextRun>,
+        /// Per-block line height in thousandths of the active body font size (THI-818).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        leading_milli: Option<u32>,
+        /// Per-block points before this callout (THI-818). `0` adds no gap.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        space_before_pt: Option<u16>,
+        /// Per-block points after this callout (THI-818). `0` adds no gap.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        space_after_pt: Option<u16>,
     },
     /// Structured table (drawn grid + wrapped cell text).
     Table {
@@ -422,22 +487,28 @@ impl PrintBlock {
             runs,
             indent,
             text_align,
+            leading_milli: None,
+            space_before_pt: None,
+            space_after_pt: None,
         }
     }
 
     /// Block quote (flush start unless `text_align` is set).
     #[must_use]
     pub fn quote(runs: Vec<TextRun>) -> Self {
-        Self::Quote {
-            runs,
-            text_align: None,
-        }
+        Self::quote_align(runs, None)
     }
 
     /// Block quote with optional per-block [`TextAlign`] (THI-398).
     #[must_use]
     pub fn quote_align(runs: Vec<TextRun>, text_align: Option<TextAlign>) -> Self {
-        Self::Quote { runs, text_align }
+        Self::Quote {
+            runs,
+            text_align,
+            leading_milli: None,
+            space_before_pt: None,
+            space_after_pt: None,
+        }
     }
 
     /// Titled band (theorem / definition / callout / Q&A). Same paint for every kind.
@@ -451,7 +522,50 @@ impl PrintBlock {
             callout_kind: callout_kind.into(),
             title,
             body,
+            leading_milli: None,
+            space_before_pt: None,
+            space_after_pt: None,
         }
+    }
+
+    /// Set per-block leading and before/after gaps (THI-818).
+    ///
+    /// Applies to [`Self::Paragraph`], [`Self::Quote`], [`Self::List`], and
+    /// [`Self::Callout`]. No effect on other variants.
+    #[must_use]
+    pub fn with_spacing(mut self, spacing: BlockSpacing) -> Self {
+        match &mut self {
+            Self::Paragraph {
+                leading_milli,
+                space_before_pt,
+                space_after_pt,
+                ..
+            }
+            | Self::Quote {
+                leading_milli,
+                space_before_pt,
+                space_after_pt,
+                ..
+            }
+            | Self::List {
+                leading_milli,
+                space_before_pt,
+                space_after_pt,
+                ..
+            }
+            | Self::Callout {
+                leading_milli,
+                space_before_pt,
+                space_after_pt,
+                ..
+            } => {
+                *leading_milli = spacing.leading_milli;
+                *space_before_pt = spacing.space_before_pt;
+                *space_after_pt = spacing.space_after_pt;
+            }
+            _ => {}
+        }
+        self
     }
 
     /// Two-pane meta row (classic left / right `\hfill`).
